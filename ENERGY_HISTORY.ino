@@ -9,7 +9,6 @@
 
 static const char ENERGY_HISTORY_FILE[] = "/energy-days.bin";
 static const char ENERGY_TODAY_CHECKPOINT_FILE[] = "/energy-today.bin";
-static const char ENERGY_HISTORY_RESTORE_FILE[] = "/energy-restore.tmp";
 static const char ENERGY_HISTORY_PREVIOUS_FILE[] = "/energy-days.previous";
 static const uint32_t ENERGY_RECORD_MAGIC = 0x32535041UL; // "APS2"
 
@@ -32,10 +31,6 @@ static EnergyDayRecord energyPending[7] = {};
 static uint8_t energyPendingCount = 0;
 static uint32_t energyRetryAt = 0;
 static bool energyJournalReady = false;
-static File energyRestoreUploadFile;
-static bool energyRestoreUploadStarted = false;
-static bool energyRestoreUploadFailed = false;
-static String energyRestoreUploadError;
 
 struct DailyInverterStats {
   uint32_t samples = 0;
@@ -788,37 +783,6 @@ void energySendHistoryBackup(AsyncWebServerRequest *request) {
   request->send(response);
 }
 
-void energyRestoreUploadBegin() {
-  if (energyRestoreUploadFile) energyRestoreUploadFile.close();
-  if (SPIFFS.exists(ENERGY_HISTORY_RESTORE_FILE))
-    SPIFFS.remove(ENERGY_HISTORY_RESTORE_FILE);
-  energyRestoreUploadStarted = true;
-  energyRestoreUploadFailed = false;
-  energyRestoreUploadError = String();
-  energyRestoreUploadFile = SPIFFS.open(ENERGY_HISTORY_RESTORE_FILE, "w");
-  if (!energyRestoreUploadFile) {
-    energyRestoreUploadFailed = true;
-    energyRestoreUploadError = F("Could not create the temporary restore file.");
-  }
-}
-
-void energyRestoreUploadWrite(const uint8_t *data, size_t len, size_t totalAfterWrite) {
-  if (!energyRestoreUploadStarted || energyRestoreUploadFailed || !len) return;
-  if (totalAfterWrite > SPIFFS.totalBytes()) {
-    energyRestoreUploadFailed = true;
-    energyRestoreUploadError = F("The backup is larger than the history partition.");
-    return;
-  }
-  if (!energyRestoreUploadFile || energyRestoreUploadFile.write(data, len) != len) {
-    energyRestoreUploadFailed = true;
-    energyRestoreUploadError = F("The restore upload could not be written. Check free storage.");
-  }
-}
-
-void energyRestoreUploadClose() {
-  if (energyRestoreUploadFile) energyRestoreUploadFile.close();
-}
-
 static bool energyValidateRestoreFile(String &error) {
   File candidate = SPIFFS.open(ENERGY_HISTORY_RESTORE_FILE, "r");
   if (!candidate) {
@@ -842,17 +806,6 @@ static bool energyValidateRestoreFile(String &error) {
 }
 
 bool energyRestoreUploadFinish(String &message) {
-  energyRestoreUploadClose();
-  if (!energyRestoreUploadStarted) {
-    message = F("No backup file was uploaded.");
-    return false;
-  }
-  energyRestoreUploadStarted = false;
-  if (energyRestoreUploadFailed) {
-    message = energyRestoreUploadError;
-    SPIFFS.remove(ENERGY_HISTORY_RESTORE_FILE);
-    return false;
-  }
   if (!energyValidateRestoreFile(message)) {
     SPIFFS.remove(ENERGY_HISTORY_RESTORE_FILE);
     return false;
@@ -898,9 +851,6 @@ bool energyRestoreUploadFinish(String &message) {
 }
 
 bool energyWipeHistory(String &message) {
-  energyRestoreUploadClose();
-  energyRestoreUploadStarted = false;
-  energyRestoreUploadFailed = false;
   for (const char *path : {ENERGY_HISTORY_RESTORE_FILE, ENERGY_HISTORY_PREVIOUS_FILE,
                            "/energy-repair.tmp", "/energy-damaged.bin",
                            ENERGY_TODAY_CHECKPOINT_FILE, ENERGY_HISTORY_FILE}) {

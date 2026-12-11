@@ -60,6 +60,7 @@ void setup() {
   preferences.end();
 
   antennaBegin(); // Apply RF switch selection before either radio starts.
+  StateLock startup(stateMutex);
   start_wifi(); // start wifi and server
 
 
@@ -147,7 +148,8 @@ void loop() {
              Update_Log(1, "woke up");
              consoleOut("woke-up");
              // reset the dayly energy at wakeup and send mqtt message
-             resetValues(true, true);
+             StateLock lock(stateMutex);
+        resetValues(true, true);
              //events.send( "reload", "message"); // refresh the data and state
              eventSend(1);
             }
@@ -204,7 +206,7 @@ void loop() {
   //*********************************************************************
   //             send null data at midnight
   // ********************************************************************
-  if(ecuHour(currentTime) == 0 && timeRetrieved && midnightFlag == 250)
+  if(ecuHour(currentTime) == 0 && !operations.busy() && timeRetrieved && midnightFlag == 250)
   {
       if(ecuSecond(currentTime) > 0 )
       {
@@ -216,7 +218,7 @@ void loop() {
        }
   }
 
-  energyHistoryLoop();
+  { StateLock lock(stateMutex); energyHistoryLoop(); }
   graphLoop();
   systemTemperatureLoop();
   flightRecorderLoop();

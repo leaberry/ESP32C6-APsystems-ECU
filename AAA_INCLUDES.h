@@ -103,9 +103,12 @@ int ecuYear(time_t value);
 time_t ecuSunRise(sunMoon &solar, time_t value);
 time_t ecuSunSet(sunMoon &solar, time_t value);
 extern const char GRID_PROFILE_FILE[];
-extern File gridProfileUploadFile;
+#include "STAGED_UPLOAD.h"
+static StagedUpload stagedUpload;
+static const char ENERGY_HISTORY_RESTORE_FILE[] = "/energy-restore.tmp";
+static const char GRID_STAGE[] = "/grid-upload.tmp";
 extern const char ENERGY_PAGE[];
-bool gridProfileValidateFile();
+bool gridProfileValidateFile(const char *path);
 //#include "Async_TCP.h" //we include the customized one
 
 //#include <ESPAsyncWebServer.h>

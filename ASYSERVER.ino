@@ -368,23 +368,7 @@ server.on("/energy/backup", HTTP_GET, [](AsyncWebServerRequest *request) {
   energySendHistoryBackup(request);
 });
 
-server.on("/energy/restore", HTTP_POST,
-  [](AsyncWebServerRequest *request) {
-    if (!request->authenticate("admin", pswd)) return request->requestAuthentication();
-    String message;
-    if (!energyRestoreUploadFinish(message)) {
-      request->send(400, "text/plain", message);
-      return;
-    }
-    request->redirect("/energy?status=restored");
-  },
-  [](AsyncWebServerRequest *request, String, size_t index,
-     uint8_t *data, size_t len, bool final) {
-    if (!request->authenticate("admin", pswd)) return;
-    if (index == 0) energyRestoreUploadBegin();
-    energyRestoreUploadWrite(data, len, index + len);
-    if (final) energyRestoreUploadClose();
-  });
+server.on("/energy/restore", HTTP_POST, finishStagedUpload, receiveStagedUpload);
 
 server.on("/energy/wipe", HTTP_POST, [](AsyncWebServerRequest *request) {
   if (!request->authenticate("admin", pswd)) return request->requestAuthentication();
@@ -394,6 +378,8 @@ server.on("/energy/wipe", HTTP_POST, [](AsyncWebServerRequest *request) {
     return;
   }
   String message;
+  RosterEdit edit;
+  if (!edit.acquired || stagedUpload.busy()) return request->send(409, "text/plain", "ECU busy");
   if (!energyWipeHistory(message)) {
     request->send(500, "text/plain", message);
     return;
@@ -404,6 +390,8 @@ server.on("/energy/wipe", HTTP_POST, [](AsyncWebServerRequest *request) {
 server.on("/energy/save-today", HTTP_POST, [](AsyncWebServerRequest *request) {
   if (!request->authenticate("admin", pswd)) return request->requestAuthentication();
   String message;
+  StateLock lock(stateMutex, std::try_to_lock);
+  if (!lock) return request->send(409, "text/plain", "ECU busy");
   if (!energySaveTodayCheckpoint(message)) {
     request->send(409, "text/plain", message);
     return;
@@ -583,32 +571,7 @@ if (!inverterRequestIndex(request, "inv", false, requestedIndex)) { request->sen
     request->redirect("/grid-profile");
   });
 
-  server.on("/grid-profile/upload", HTTP_POST,
-    [](AsyncWebServerRequest *request){
-      if (!request->authenticate("admin", pswd)) return request->requestAuthentication();
-      if (gridProfileUploadFile) gridProfileUploadFile.close();
-      if (!gridProfileValidateFile()) {
-        if (SPIFFS.exists(GRID_PROFILE_FILE)) SPIFFS.remove(GRID_PROFILE_FILE);
-        request->send(400, "text/plain", "profile must use invdriver.gridprofile/v1 and contain points"); return;
-      }
-      gridSetStatus(F("Profile uploaded. Read the current settings before applying."));
-      request->redirect("/grid-profile");
-    },
-    [](AsyncWebServerRequest *request, String filename, size_t index,
-       uint8_t *data, size_t len, bool final){
-      if (!request->authenticate("admin", pswd)) return;
-      if (index == 0) {
-        if (SPIFFS.exists(GRID_PROFILE_FILE)) SPIFFS.remove(GRID_PROFILE_FILE);
-        gridProfileUploadFile = SPIFFS.open(GRID_PROFILE_FILE, "w");
-      }
-      if (index + len > 32768) {
-        if (gridProfileUploadFile) gridProfileUploadFile.close();
-        SPIFFS.remove(GRID_PROFILE_FILE);
-        return;
-      }
-      if (gridProfileUploadFile && len) gridProfileUploadFile.write(data, len);
-      if (final && gridProfileUploadFile) gridProfileUploadFile.close();
-    });
+  server.on("/grid-profile/upload", HTTP_POST, finishStagedUpload, receiveStagedUpload);
 
   server.on("/firmware", HTTP_GET, [](AsyncWebServerRequest *request){
     if(checkRemote( request->client()->remoteIP().toString()) ) { request->redirect( "/denied" ); return; }

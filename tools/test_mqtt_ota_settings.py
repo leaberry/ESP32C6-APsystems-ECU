@@ -48,7 +48,10 @@ bool settingsAuthorized(AsyncWebServerRequest*r){if(!r->authorized||remoteDenied
 bool otaAvailable=true, saveOk=true; int saves=0;
 const void*esp_ota_get_next_update_partition(void*){return otaAvailable?&otaAvailable:nullptr;}
 constexpr int YC600_MAX_NUMBER_OF_INVERTERS=4;
-uint32_t energyTodayWh[4]={1};
+#include <mutex>
+using StateLock=std::unique_lock<std::mutex>;
+std::mutex stateMutex;
+uint32_t retiredToday=0,energyTodayWh[4]={1};
 bool energySaveTodayCheckpoint(String &s){++saves;s="Checkpoint failed";return saveOk;}
 struct {size_t getFreeSketchSpace(){return 4000000;}} ESP;
 struct Writer {

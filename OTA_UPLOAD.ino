@@ -50,7 +50,11 @@ void otaUploadChunk(AsyncWebServerRequest *request, String filename,
     // Query parameters are available before the first multipart file chunk.
     bool saveToday=!request->hasParam("saveToday") || request->getParam("saveToday")->value()!="0";
     if (saveToday) {
-      bool hasEnergy=false;
+      StateLock lock(stateMutex, std::try_to_lock);
+      if (!lock) {
+        state->status=409; strlcpy(state->message,"ECU busy. Retry shortly.",sizeof(state->message)); return;
+      }
+      bool hasEnergy=retiredToday>0;
       for (uint8_t i=0;i<YC600_MAX_NUMBER_OF_INVERTERS;++i) hasEnergy=hasEnergy || energyTodayWh[i]>0;
       String message;
       // Zero production needs no checkpoint and must not prevent an update.

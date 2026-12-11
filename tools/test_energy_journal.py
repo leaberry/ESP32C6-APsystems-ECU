@@ -74,12 +74,13 @@ struct {
         return true;
     }
  } SPIFFS;
+static const char ENERGY_HISTORY_RESTORE_FILE[] = "/energy-restore.tmp";
 bool recoverFile(string){return true;}
 bool activateFile(string path,string temp){disk[path]=disk[temp];disk.erase(temp);return true;}
 '''
 code += source[:source.index("void energyRecordTelemetry")]
 code += source[source.index("uint64_t energyLifetimeWhFor"):source.index("void energySendHourlyJson")]
-code += source[source.index("void energyRestoreUploadBegin"):]
+code += source[source.index("static bool energyValidateRestoreFile"):]
 code += r'''
 int main() {
     string message;
@@ -141,7 +142,7 @@ int main() {
     failRemove=true; assert(!energyWipeHistory(message));
     assert(energyTodayWhFor(0)==55);
     failRemove=false;
-    energyRestoreUploadBegin();energyRestoreUploadClose();
+    disk[ENERGY_HISTORY_RESTORE_FILE]={};
     assert(energyRestoreUploadFinish(message));
     energyHistoryBegin(); assert(energyTodayWhFor(0)==0 && energyLifetimeWhFor(0)==0);
 }

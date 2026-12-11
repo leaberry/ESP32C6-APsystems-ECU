@@ -8,7 +8,6 @@
  */
 
 const char GRID_PROFILE_FILE[] = "/grid-profile.json";
-File gridProfileUploadFile;
 static char gridProfileStatus[256] = "No profile operation has run.";
 
 struct GridProtectionValue { char code[3]; float value; };
@@ -302,8 +301,8 @@ static bool gridSaveBackup(uint8_t which, const GridProtectionSnapshot &snapshot
   return replaceJson(path, doc);
 }
 
-bool gridProfileValidateFile() {
-  File file=SPIFFS.open(GRID_PROFILE_FILE,"r");
+bool gridProfileValidateFile(const char *path) {
+  File file=SPIFFS.open(path,"r");
   if(!file) return false;
   JsonDocument doc; DeserializationError err=deserializeJson(doc,file); file.close();
   return !err && String((const char*)(doc["schema"]|""))=="invdriver.gridprofile/v1" &&
@@ -386,6 +385,7 @@ static bool gridPlanPoint(GridProtectionSnapshot &plan, const char *code, float 
 
 static bool gridApplyUploadedProfile(uint8_t which) {
   if (which >= inverterCount) return false;
+  if (!recoverFile(GRID_PROFILE_FILE)) return false;
   File file = SPIFFS.open(GRID_PROFILE_FILE, "r");
   JsonDocument doc;
   bool valid = file && !deserializeJson(doc, file) && !doc.overflowed() &&
