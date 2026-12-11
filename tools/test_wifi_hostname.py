@@ -90,7 +90,7 @@ bool portalRebootPending=false;
 unsigned portalRebootAt=0;
 unsigned millis() { return 42; }
 int constrain(int x,int a,int b) { return std::max(a,std::min(b,x)); }
-void wifiConfigsave() {}
+bool wifiConfigsave() {return true;}
 '''
 harness += portal[portal.index('constexpr const char *WIFI_PREFS_NAMESPACE'):portal.index('constexpr uint32_t PORTAL_TIMEOUT_MS')]
 for signature in ['String normalizeWifiHostname(', 'void loadStoredWifiCredentials(',

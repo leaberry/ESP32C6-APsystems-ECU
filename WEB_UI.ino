@@ -78,8 +78,14 @@ void handleFleetNameSave(AsyncWebServerRequest *request) {
       return;
     }
   }
+  JsonDocument basis;
+  basisConfigDocument(basis);
+  basis["fleetName"] = value;
+  if (!replaceJson("/basisconfig.json", basis)) {
+    request->send(500, "text/plain", "Could not save the fleet name.");
+    return;
+  }
   strlcpy(fleetName, value.c_str(), sizeof(fleetName));
-  basisConfigsave();
   request->redirect("/");
 }
 

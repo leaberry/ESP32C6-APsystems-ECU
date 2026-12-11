@@ -306,10 +306,17 @@ void start_portal() {
       return;
     }
 
+    String previousPassword = pswd;
+    int previousLevel = securityLevel;
     if (!submittedAdminPassword.isEmpty())
       strlcpy(pswd, submittedAdminPassword.c_str(), sizeof(pswd));
     securityLevel = constrain(request->arg("sl").toInt(), 0, 9);
-    wifiConfigsave();
+    if (!wifiConfigsave()) {
+      strlcpy(pswd, previousPassword.c_str(), sizeof(pswd));
+      securityLevel = previousLevel;
+      request->send(500, "text/plain", "Network saved, but access settings failed. Retry before restarting.");
+      return;
+    }
 
     String response = F("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'></head><body><h2>Settings saved</h2><p>The APS-ECU is restarting with configured hostname <strong>");
     response += htmlEscape(submittedHostname);

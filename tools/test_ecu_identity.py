@@ -79,6 +79,12 @@ int inverterCount=0, pollOffset=0, pollIntervalSeconds=300;
 bool Polling=true, sunspecEnabled=true, flightRecorderEnabled=false;
 size_t strlcpy(char *out,const char *in,size_t n) { snprintf(out,n,"%s",in);return strlen(in); }
 '''
+harness += r"""
+bool replaceJson(const char *p,const JsonDocument &doc) {
+  files[p].clear();
+  return serializeJson(doc, files[p])==measureJson(doc);
+}
+"""
 storage = (root / 'SPIFFS_RW.ino').read_text()
 harness += storage[storage.index('void basisConfigDocument('):storage.index('void mqttConfigDocument(')]
 harness += source

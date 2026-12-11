@@ -61,6 +61,23 @@ void handleTimeSave(AsyncWebServerRequest *request) {
     request->send(400, "text/plain", "Custom UTC offset must be -720 to 840 minutes");
     return;
   }
+  JsonDocument basis, wifi;
+  basisConfigDocument(basis);
+  wifiConfigDocument(wifi);
+  wifi["lati"] = submittedLat;
+  wifi["longi"] = submittedLon;
+  wifi["ntpServer"] = submittedNtp;
+  wifi["locationConfigured"] = true;
+  wifi["timeZoneId"] = submittedZone;
+  wifi["gmtOffset"] = String(submittedOffset);
+  wifi["daylightPolling"] = request->hasParam("daylight", true);
+  wifi["zomerTijd"] = false;
+  basis["pollOffset"] = request->hasParam("offsetSun", true)
+      ? constrain(request->getParam("offsetSun", true)->value().toInt(), -15, 15) : 0;
+  if (!saveConfigPair(basis, wifi)) {
+    request->send(500, "text/plain", "Time settings save incomplete. Check storage and restart to retry.");
+    return;
+  }
   lati = submittedLat;
   ntpSetServer(submittedNtp.c_str());
   longi = submittedLon;
@@ -73,8 +90,7 @@ void handleTimeSave(AsyncWebServerRequest *request) {
   pollOffset = request->hasParam("offsetSun", true)
       ? constrain(request->getParam("offsetSun", true)->value().toInt(), -15, 15) : 0;
   zomerTijd = false; // legacy field retained only for old configuration migration
-  wifiConfigsave();
-  basisConfigsave();
+
   actionFlag = 25;
   request->redirect("/time");
 }

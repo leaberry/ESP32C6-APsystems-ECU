@@ -84,7 +84,10 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
               consoleQueueText("id = " + String(invid));
               strncpy(Inv_Prop[kz].invID, invid, 4);
               String bestand = "/Inv_Prop" + String(kz) + ".str"; // /Inv_Prop0.str
-              writeStruct(bestand, kz); // save in SPIFFS 
+              if (!writeStruct(bestand, kz)) {
+                leesStruct(bestand);
+                consoleQueueText("Inverter save failed");
+              }
               return;
           } else 
            
@@ -142,49 +145,10 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
               actionFlag = 55;
               return;             
           } else 
-           if (strncasecmp(txBuffer+3,"ERASE",5) == 0) {  
-              consoleQueueText("going to delete all inverter files");
-              String bestand;
-              for(int i=0; i<50; i++) 
-              {
-                  String bestand = "/Inv_Prop" + String(i) + ".str";
-                  if (SPIFFS.exists(bestand)) 
-                  {
-                      SPIFFS.remove(bestand);
-                      consoleQueueText("removed file " + bestand);
-                  }
-
-              }
-              inverterCount = 0;
-              basisConfigsave(); // save inverterCount
-              consoleQueueText("done");
-              return;             
-          
-          } else            
-           
-           if (strncasecmp(txBuffer+3,"DELETE=",7) == 0) {  
-              //input can be 10;DELETE=filename
-              String bestand="";
-              for(int i=10;  i<len+1; i++) { bestand += String(txBuffer[i]); }
-               consoleQueueText("bestand = " + bestand);
-              if (SPIFFS.exists(bestand)) 
-              {
-                  consoleQueueText("going to delete file " + bestand);
-                      SPIFFS.remove(bestand);
-                      consoleQueueText("file " + bestand + " removed!");
-                      if(bestand.indexOf("/Inv_Prop") != -1) {
-                      consoleOut("we deleted an inverterfile");  
-                      inverterCount -= 1;
-                      basisConfigsave();  // save inverterCount
-                      remove_gaps();
-                     }
-              } else 
-              { 
-                 consoleQueueText("no such file");
-              }
-              return;                      
-          } else
-
+           if (!strncasecmp(txBuffer+3,"ERASE",5) || !strncasecmp(txBuffer+3,"DELETE=",7)) {
+             consoleQueueText("Use Menu > Inverters to remove an inverter.");
+             return;
+           } else
       if (strncasecmp(txBuffer+3, "DIAG",4) == 0) // normal operation
       {
          switch(diagNose) {

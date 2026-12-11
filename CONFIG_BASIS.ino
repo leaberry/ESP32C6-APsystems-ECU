@@ -98,6 +98,20 @@ void handleBasisSave(AsyncWebServerRequest *request) {
   }
 
   id.toUpperCase();
+  JsonDocument basis, wifi;
+  basisConfigDocument(basis);
+  wifiConfigDocument(wifi);
+  basis["ECU_ID"] = id;
+  basis["userPwd"] = effectiveUserPassword;
+  basis["pollIntervalSeconds"] = pollingClampSeconds(request->getParam("pollsec", true)->value().toInt());
+  basis["Polling"] = request->hasParam("polling", true);
+  basis["sunspecEnabled"] = request->hasParam("sunspec", true);
+  basis["flightRecorderEnabled"] = request->hasParam("flightrecorder", true);
+  wifi["pswd"] = effectiveAdminPassword;
+  if (!saveConfigPair(basis, wifi)) {
+    request->send(500, "text/plain", "Settings save incomplete. Check storage and restart to retry pending changes.");
+    return;
+  }
   strlcpy(ECU_ID, id.c_str(), sizeof(ECU_ID));
   if (!newUserPassword.isEmpty()) strlcpy(userPwd, newUserPassword.c_str(), sizeof(userPwd));
   bool administratorChanged = !newAdminPassword.isEmpty();
@@ -107,9 +121,7 @@ void handleBasisSave(AsyncWebServerRequest *request) {
   Polling = request->hasParam("polling", true);
   sunspecEnabled = request->hasParam("sunspec", true);
   flightRecorderSetEnabled(request->hasParam("flightrecorder", true));
-  basisConfigsave();
   if (administratorChanged) {
-    wifiConfigsave();
     ws.closeAll();
     ws.setAuthentication("admin", pswd, AsyncAuthType::AUTH_BASIC);
     String page = ecuPageStart(F("Administrator password changed"),

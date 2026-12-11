@@ -238,6 +238,18 @@ int main(){
    assert(recoverFile("/profile") && files["/profile"]=="prior");
  }
  files.clear(); mutations=0;
+ JsonDocument base, wifi;
+ base["field"]="new"; wifi["password"]="pass";
+ for(int failure=1;failure<=12;failure++){
+   files.clear(); mutations=0; failAt=failure;
+   bool savedPair=saveConfigPair(base,wifi);
+   failAt=0;
+   bool pending=files.count("/config.pending");
+   assert(finishConfigSave());
+   if(savedPair || pending) assert(files.at("/basisconfig.json")=="{\"field\":\"new\"}" &&
+       files.at("/wificonfig.json")=="{\"password\":\"pass\"}");
+ }
+ files.clear(); mutations=0;
  // QT2 survives backup/restore with all four physical inputs.
  init();sample["payload"]["inverters"][0]["type"]=3;
  for(int i=0;i<4;++i)sample["payload"]["inverters"][0]["panels"][i]=true;

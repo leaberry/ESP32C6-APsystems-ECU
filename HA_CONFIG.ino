@@ -13,7 +13,7 @@ void haConfigSave(AsyncWebServerRequest *request) {
   JsonDocument doc;mqttConfigDocument(doc);
   doc["haEnabled"]=enabled;doc["haConfigured"]=true;doc["haDiscoveryPrefix"]=prefix;
   // Only an explicit settings save writes the existing configuration file.
-  if(!settingsWriteJson("/mqttconfig.json",doc.as<JsonVariantConst>())) {
+  if(!replaceJson("/mqttconfig.json",doc)) {
     request->send(500,"text/plain","Could not save Home Assistant settings. No restart scheduled.");return;
   }
   request->send(200,"text/plain","Home Assistant settings saved. Restarting; existing Domoticz settings are unchanged.");actionFlag=10;

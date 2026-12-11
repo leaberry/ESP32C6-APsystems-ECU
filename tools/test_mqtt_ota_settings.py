@@ -62,7 +62,7 @@ struct Writer {
 JsonDocument current, saved;
 bool configSaveOk=true,haConfigured=false;int actionFlag=0,configWrites=0;
 void mqttConfigDocument(JsonDocument&d){d.set(current);}
-bool settingsWriteJson(const char*,JsonVariantConst d){++configWrites;if(!configSaveOk)return false;saved.set(d);return true;}
+bool replaceJson(const char*,const JsonDocument &d){++configWrites;if(!configSaveOk)return false;saved.set(d);return true;}
 bool haPrefixValid(const char*s){return *s && strlen(s)<=48 && !strpbrk(s,"+# ");}
 '''
 ota=(root/'OTA_UPLOAD.ino').read_text(encoding='utf-8-sig')

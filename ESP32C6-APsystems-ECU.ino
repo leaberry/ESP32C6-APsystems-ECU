@@ -29,8 +29,7 @@ void setup() {
    attachInterrupt(digitalPinToInterrupt(knop), isr, FALLING);
 
 
-  SPIFFS_read();
-  if (!settingsBootReady()) {
+  if (!SPIFFS_read() || !settingsBootReady()) {
     Serial.println(F("Configuration unavailable or restore incomplete; reset to retry. Radios remain off."));
     while (true) delay(1000);
   }

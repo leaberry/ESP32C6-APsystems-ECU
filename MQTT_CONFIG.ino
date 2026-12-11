@@ -67,7 +67,7 @@ void mqttConfigSaveCombined(AsyncWebServerRequest *request) {
   }
   doc["Mqtt_Format"]=legacy ? doc["Mqtt_savedFormat"].as<int>() : 0;
   doc["haEnabled"]=ha; doc["haConfigured"]=haConfigured || ha;
-  if (!settingsWriteJson("/mqttconfig.json",doc.as<JsonVariantConst>())) {
+  if (!replaceJson("/mqttconfig.json",doc)) {
     request->send(500,"text/plain","Could not save MQTT settings. No restart scheduled."); return;
   }
   request->send(200,"text/plain","MQTT settings saved. Restarting ECU."); actionFlag=10;

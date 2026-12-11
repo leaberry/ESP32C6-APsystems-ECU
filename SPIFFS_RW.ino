@@ -15,48 +15,18 @@ bool mountStorage() {
   return SPIFFS.format() && SPIFFS.begin(false);
 }
 
-void SPIFFS_read() {
- if (mountStorage()) {
-    Serial.println("mounted file system");
-    if (!settingsRestoreBoot()) return;
-
-       if( file_open_for_read("/wificonfig.json") ) {
-                Serial.println("read wificonfig\n");
-          } else {
-             Serial.println("wificonfig.json not opened\n");
-          }
-       
-       if( ecuIdentityRecoverConfig() && file_open_for_read("/basisconfig.json") ) {
-             Serial.println("read basisconfig\n");
-          } else {
-          Serial.println("basisconfig.json not opened\n");
-        } 
-       if( file_open_for_read("/mqttconfig.json") ) {     
-             Serial.println("mqttconfig read");
-          } else {
-          Serial.println("mqttconfig.json not opened");
-        }         
-  } else {
-        Serial.println("failed to mount FS");
-   }
- // einde spiffs lezen 5 bestanden
-
+bool SPIFFS_read() {
+  if (!mountStorage() || !finishConfigSave()) return false;
+  for (int i = 0; i < 9; ++i)
+    if (!recoverFile("/Inv_Prop" + String(i) + ".str")) return false;
+  return recoverFile("/basisconfig.json") && recoverFile("/wificonfig.json") &&
+         recoverFile("/mqttconfig.json") && settingsRestoreBoot() &&
+         ecuIdentityRecoverConfig() && file_open_for_read("/wificonfig.json") &&
+         file_open_for_read("/basisconfig.json") && file_open_for_read("/mqttconfig.json");
 }  
 
-void writeStruct( String whichfile, int nummer) {
-      File configFile = SPIFFS.open(whichfile, "w");
-      //input=/Inv_Prop2.str
-     //int nummer=whichfile.substring(9,10).toInt();
-     //Serial.println("nummer = "+ String(nummer));  
-        if (!configFile)
-           {
-             Serial.print(F("Failed open for write : ")); Serial.println(whichfile);            
-           } 
-        
-              Serial.print(F("Opened for write....")); Serial.println(whichfile);
-              configFile.write( (unsigned char *)&Inv_Prop[nummer], sizeof(Inv_Prop[nummer]) );
-              configFile.close();
-           
+bool writeStruct(String path, int slot) {
+  return replaceBytes(path, (const uint8_t *)&Inv_Prop[slot], sizeof(inverters));
 }
 
 bool leesStruct(String whichfile) {
@@ -107,22 +77,10 @@ void wifiConfigDocument(JsonDocument &doc) {
     json["securityLevel"] = securityLevel;
 }
 
-void wifiConfigsave() {
+bool wifiConfigsave() {
     JsonDocument doc;
     wifiConfigDocument(doc);
-    JsonObject json = doc.as<JsonObject>();
-    File configFile = SPIFFS.open("/wificonfig.json", "w");
-    if (!configFile) {
-      Serial.println("open file for writing failed!");
-    }
-    //DebugPrintln("wificonfig.json written");
-    #ifdef DEBUG 
-//    json.printTo(Serial);
-    serializeJson(json, Serial);
-    Serial.println(F("")); 
-    #endif
-    serializeJson(json, configFile);
-    configFile.close();
+    return replaceJson("/wificonfig.json", doc);
 }
 
 
@@ -140,22 +98,10 @@ void basisConfigDocument(JsonDocument &doc) {
     json["schemaVersion"] = 3;
 }
 
-void basisConfigsave() {
-    Serial.println("saving basis config");
+bool basisConfigsave() {
     JsonDocument doc;
     basisConfigDocument(doc);
-        
-    File configFile = SPIFFS.open("/basisconfig.json", "w");
-    if (!configFile) {
-      //DebugPrintln("open file for writing failed");
-    }
-    Serial.println("inverterconfig.json written");
-    #ifdef DEBUG
-    serializeJson(doc, Serial);
-    Serial.println(F(""));     
-    #endif
-    serializeJson(doc, configFile);
-    configFile.close();
+    return replaceJson("/basisconfig.json", doc);
 }
 
 void mqttConfigDocument(JsonDocument &doc) {
@@ -177,21 +123,10 @@ void mqttConfigDocument(JsonDocument &doc) {
     json["Mqtt_Format"] = Mqtt_Format;    
 }
 
-void mqttConfigsave() {
+bool mqttConfigsave() {
     JsonDocument doc;
     mqttConfigDocument(doc);
-    JsonObject json = doc.as<JsonObject>();
-    File configFile = SPIFFS.open("/mqttconfig.json", "w");
-    if (!configFile) {
-      //DebugPrintln("open file for writing failed");
-    }
-    Serial.println("mqttconfig.json written");
-    #ifdef DEBUG
-    serializeJson(json, Serial);
-    Serial.println(F("")); 
-    #endif
-    serializeJson(json, configFile);
-    configFile.close();
+    return replaceJson("/mqttconfig.json", doc);
 }
 
 
@@ -199,27 +134,15 @@ bool file_open_for_read(const char* bestand)
 {
       //DebugPrint("we are in file_open_for_read, bestand = "); //DebugPrintln(bestand); 
         JsonDocument doc;
-        File configFile = SPIFFS.open(bestand, "r");
-        if (configFile) {
-        DeserializationError error = deserializeJson(doc, configFile);
-        configFile.close();
-        if (error) {
-            Serial.print(F("Failed to parse config file: "));
-            Serial.println(error.c_str());
-            // Continue with fallback values
-        } else {
-        // no error so we can print the file
-            // Configuration includes passwords; never print the document.
+        if (SPIFFS.exists(bestand)) {
+          File configFile = SPIFFS.open(bestand, "r");
+          bool valid = configFile && !deserializeJson(doc, configFile) && doc.is<JsonObject>();
+          configFile.close();
+          if (!valid) {
+            Serial.println("Unreadable configuration. Restore a known good copy.");
+            return false;
+          }
         }
-    } else {
-        Serial.print(F("Cannot open config file: "));
-        Serial.println(bestand);
-        // Continue with empty doc -> all fallbacks will be used
-    }
-            // we read the file even if it doesn't exist, so that variables are initialized
-            // we read every variable with a fall back value to prevent crashes
-
-            //serializeJson(doc, jsonStr);
             if (strcmp(bestand, "/wificonfig.json") == 0) {
                       const char *server = doc["ntpServer"] | "pool.ntp.org";
                       ntpSetServer(validNtpServer(server) ? server : "pool.ntp.org");

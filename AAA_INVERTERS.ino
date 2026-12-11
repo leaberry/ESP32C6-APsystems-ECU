@@ -33,32 +33,30 @@ void handleInverterconfig(AsyncWebServerRequest *request)
      }
    }
    const inverters previousProperties = Inv_Prop[iKeuze];
-   strlcpy(Inv_Prop[iKeuze].invLocation, request->arg("il").c_str(),
-           sizeof(Inv_Prop[iKeuze].invLocation));
+   inverters candidate = previousProperties;
+   strlcpy(candidate.invLocation, request->arg("il").c_str(),
+           sizeof(candidate.invLocation));
    // Editing the same inverter must retain its verified communication mode.
-   if (strcmp(Inv_Prop[iKeuze].invSerial, submittedSerial.c_str())) {
-     Inv_Prop[iKeuze].transportMode = APS_TRANSPORT_AUTO;
-     Inv_Prop[iKeuze].transportTag = 0;
-     strlcpy(Inv_Prop[iKeuze].invID, "0000", sizeof(Inv_Prop[iKeuze].invID));
+   if (strcmp(candidate.invSerial, submittedSerial.c_str())) {
+     candidate.transportMode = APS_TRANSPORT_AUTO;
+     candidate.transportTag = 0;
+     strlcpy(candidate.invID, "0000", sizeof(candidate.invID));
    }
-   strlcpy(Inv_Prop[iKeuze].invSerial, submittedSerial.c_str(),
-           sizeof(Inv_Prop[iKeuze].invSerial));
-   Inv_Prop[iKeuze].invType = constrain(request->arg("invt").toInt(), 0, 3);
-   Inv_Prop[iKeuze].invIdx = constrain(request->arg("mqidx").toInt(), 0, 65535);
-   Inv_Prop[iKeuze].calib = constrain(request->arg("cal").toInt(), -15, 15);
+   strlcpy(candidate.invSerial, submittedSerial.c_str(),
+           sizeof(candidate.invSerial));
+   candidate.invType = constrain(request->arg("invt").toInt(), 0, 3);
+   candidate.invIdx = constrain(request->arg("mqidx").toInt(), 0, 65535);
+   candidate.calib = constrain(request->arg("cal").toInt(), -15, 15);
 
-// the selectboxes
-   char tempChar[1] = "";
-   if(request->hasParam("pan1")) { Inv_Prop[iKeuze].conPanels[0] = true;} else { Inv_Prop[iKeuze].conPanels[0] = false;}  // mqselect
-   if(request->hasParam("pan2")) { Inv_Prop[iKeuze].conPanels[1] = true;} else { Inv_Prop[iKeuze].conPanels[1] = false; }
-
-   Inv_Prop[iKeuze].conPanels[2] = false;
-   Inv_Prop[iKeuze].conPanels[3] = false;
-   //we only collect this when type = 1
-   if(inverterPhysicalPanelCount(iKeuze) == 4) {
-   if(request->hasParam("pan3")) { Inv_Prop[iKeuze].conPanels[2] = true;}    
-   if(request->hasParam("pan4")) { Inv_Prop[iKeuze].conPanels[3] = true;}    
+   const int inputs = candidate.invType == 1 || candidate.invType == 3 ? 4 : 2;
+   for (int panel = 0; panel < 4; ++panel)
+     candidate.conPanels[panel] = panel < inputs && request->hasParam("pan" + String(panel + 1));
+   const String path = "/Inv_Prop" + String(iKeuze) + ".str";
+   if (!replaceBytes(path, (const uint8_t *)&candidate, sizeof(candidate))) {
+     request->send(500, "text/plain", "Could not save inverter settings.");
+     return;
    }
+   Inv_Prop[iKeuze] = candidate;
    // A different model, serial or input selection needs a fresh energy baseline.
    if (previousProperties.invType != Inv_Prop[iKeuze].invType ||
        strcmp(previousProperties.invSerial, Inv_Prop[iKeuze].invSerial) ||
@@ -68,23 +66,10 @@ void handleInverterconfig(AsyncWebServerRequest *request)
      polled[iKeuze] = false;
      Inv_Data[iKeuze].acvL2 = Inv_Data[iKeuze].acvL3 = 0;
    }
-   //is this a addition?
-   String bestand = "/Inv_Prop" + String(iKeuze) + ".str"; // /Inv_Prop0.str
-   consoleOut("going to write " + bestand ); 
-   //initial their both 0
-   writeStruct(bestand, iKeuze); // alles opslaan in SPIFFS
-   if(iKeuze == inverterCount) 
-   {
-    energyResetInverterState(iKeuze);
-    inverterCount += 1;
-    consoleOut("we appended, inverterCount now : " + String(inverterCount)); 
-    }
-   
-   basisConfigsave();  // save inverterCount
-
-   consoleOut("\ninverterCount after edit (saved) = " + String(inverterCount));  
-   consoleOut("list of the files we have after edit");
-   printInverters();
+   if (iKeuze == inverterCount) {
+     energyResetInverterState(iKeuze);
+     ++inverterCount;
+   }
    request->redirect("/inverter/select?welke=" + String(iKeuze) + "&status=saved");
 }
 
@@ -108,23 +93,16 @@ void handleInverterdel(AsyncWebServerRequest *request)
      return;
    }
    iKeuze = requestedIndex;
-   String bestand = "/Inv_Prop" + String(iKeuze) + ".str"; // /Inv_Prop0.str
-   consoleOut("remove file " + bestand ); 
- 
-   if(SPIFFS.exists(bestand) ) SPIFFS.remove(bestand);
-   
-   consoleOut("list of the files we have after removed one");
-   printInverters();
-   inverterCount -= 1;
-   basisConfigsave();  // save inverterCount   
-//   // now we may have a gap in the file order
-//   // check if we have one and remove it
-   remove_gaps();
-      //Serial.println(F("list of the files after remove gaps"));
-    
-    printInverters(); 
-    
-    consoleOut("inverterCount after removal = " + String(inverterCount));
+   String path = "/Inv_Prop" + String(iKeuze) + ".str";
+   const int last = inverterCount - 1;
+   const String source = "/Inv_Prop" + String(last) + ".str";
+   if (!recoverFile(path) || !(last == iKeuze ? SPIFFS.remove(path) : activateFile(path, source))) {
+     request->send(500, "text/plain", "Could not complete inverter deletion.");
+     return;
+   }
+   if (last != iKeuze) structCopy(iKeuze, last);
+   Inv_Prop[last] = inverters{};
+   --inverterCount;
 
     if (inverterCount > 0) {
       const int nextIndex = min(iKeuze, inverterCount - 1);
@@ -165,80 +143,6 @@ void printInverters() {
       }
 }
 
-// say we have
-// Inv_prop0.str
-// Inv_prop1.str
-
-// Inv_prop3.str
-// Inv_Prop4.str
-
-// after we found 3 and not 2 we have
-// Inv_prop0.str
-// Inv_prop1.str
-// inv_prop2.str
-// Inv_prop3.str we renamed this one so the gap moved
-// Inv_Prop4.str
-
-// remove the gaps
-void remove_gaps() {
-String bestand_1;
-String bestand_2;
-bool found = false;  
-
-// say we have Inv_Prop0, Inv_Prop1, Inv_Prop3, Inv_Prop4, Inv_Prop5
-// this are 5 files 
-// there can only a gap of 1 inverter(can only remove 1 at a time) 
-// if we know the inverterCount we can search for a gap and put the last file in it
-// so if we are missing Inv_Prop1, we know that we have Inv_prop5  
-  
-  inverterCount = readInverterfiles(); // this should be 5 in the case above
-  for(int i=0; i < inverterCount; i++ ) { // 0 1 2 3 4
-  bestand_1 = "/Inv_Prop" + String(i) + ".str";
-  // if this file not exixts we know that there must be a file "?inv_Prop inverterCount.str
-  if( !SPIFFS.exists(bestand_1) ) {
-      consoleOut("found a gap" + bestand_1);  
-      bestand_2 = "/Inv_Prop" + String(inverterCount) + ".str"; // the last file
-      if( !SPIFFS.exists(bestand_2) ) consoleOut("error, " + bestand_2 + " not exists");  
-   // if we rename the last file to the gap, it keeps the old content
-   // so we just cope the struct and write that to spiffd
-      consoleOut("copy the last struct " + bestand_2 + " to " + bestand_1);
-      
-      structCopy(i, inverterCount);
-      writeStruct(bestand_1, i); // write the copied struct
-      SPIFFS.remove(bestand_2);
-      //SPIFFS.rename(bestand_2, bestand_1); // file 2 becomes file 1
-      return;  
-      }
-  }
-  consoleOut("no gaps found");
-} 
-
-   
-//  for(int i=0; i < 10; i++ ) 
-//  {
-//      bestand_1 = "/Inv_Prop" + String(i) + ".str";
-//      bestand_2 = "/Inv_Prop" + String(i+1) + ".str";
-//      //Serial.println("bestand_1 = " + bestand_1);
-//      //Serial.println("bestand_2 = " + bestand_2);
-//      if(!SPIFFS.exists(bestand_1) && SPIFFS.exists(bestand_2)) 
-//      {
-//      //Serial.println(bestand_1 + " not exist and " + bestand_2 + " exists"); 
-//        found = true;
-//        SPIFFS.rename(bestand_2, bestand_1); // file 2 becomes file 1
-//      //Serial.println("renamed " + bestand_1);
-//        printInverters();    
-//      }
-//  }
-//  // we remove the last file
-//  if (found) 
-//    {
-//    bestand_1 = "/Inv_Prop" + String(inverterCount) + ".str"; 
-//    if(!SPIFFS.exists(bestand_1) ) SPIFFS.remove(bestand_1);
-//    }
-//}
-// ********************************************************************
-//                     processor
-// *********************************************************************
 String processor(const String& var)
 {
 //

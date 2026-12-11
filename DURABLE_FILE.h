@@ -36,3 +36,28 @@ inline bool replaceJson(const String &path, const JsonDocument &doc) {
   if (!size || serializeJson(doc, text) != size || text.length() != size) return false;
   return replaceBytes(path, reinterpret_cast<const uint8_t *>(text.c_str()), size);
 }
+
+// Save related settings as one replayable change. A failure after staging
+// leaves the complete pair available for the next boot.
+inline bool finishConfigSave() {
+  const char *path = "/config.pending";
+  if (!recoverFile(path)) return false;
+  if (!SPIFFS.exists(path)) return true;
+  File file = SPIFFS.open(path, "r");
+  JsonDocument change;
+  bool valid = file && !deserializeJson(change, file) &&
+      change["basis"].is<JsonObject>() && change["wifi"].is<JsonObject>();
+  file.close();
+  if (!valid) return false;
+  JsonDocument section;
+  return section.set(change["basis"]) && replaceJson("/basisconfig.json", section) &&
+         section.set(change["wifi"]) && replaceJson("/wificonfig.json", section) &&
+         SPIFFS.remove(path);
+}
+
+inline bool saveConfigPair(const JsonDocument &basis, const JsonDocument &wifi) {
+  if (basis.overflowed() || wifi.overflowed() || SPIFFS.exists("/config.pending")) return false;
+  JsonDocument change;
+  return change["basis"].set(basis) && change["wifi"].set(wifi) &&
+         replaceJson("/config.pending", change) && finishConfigSave();
+}

@@ -24,7 +24,11 @@ bool handleForms(AsyncWebServerRequest *request)
   //strcpy( Mqtt_Clientid, request->getParam("mqtCi")     ->value().c_str() );  
   Mqtt_stateIDX = request->arg("mqidx").toInt(); //values are 0 1 2
   Mqtt_Format = request->arg("fm").toInt(); //values are 0 1 2 3 4 5
-        mqttConfigsave();  // 
+        if (!mqttConfigsave()) {
+          file_open_for_read("/mqttconfig.json");
+          request->send(500, "text/plain", "Could not store MQTT settings.");
+          return false;
+        }
         actionFlag=24; // reconnect with these settings
         return true;
   } else

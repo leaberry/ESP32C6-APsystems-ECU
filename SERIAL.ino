@@ -94,7 +94,10 @@ void handle_Serial () {
               Serial.print(F("id = ")); Serial.println(String(invid));
               strncpy(Inv_Prop[kz].invID, invid, 4);
               String bestand = "/Inv_Prop" + String(kz) + ".str"; // /Inv_Prop0.str
-              writeStruct(bestand, kz); // save in SPIFFS 
+              if (!writeStruct(bestand, kz)) {
+                leesStruct(bestand);
+                Serial.println("Inverter save failed");
+              }
               return;
           } else          
           
