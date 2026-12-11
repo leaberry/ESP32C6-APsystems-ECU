@@ -259,10 +259,13 @@ void graphBegin() {
   if (!graphMutex) return;
   xSemaphoreTake(graphMutex, portMAX_DELAY);
   File setting = graphOpenRead(GRAPH_SETTING);
+  const bool present = SPIFFS.exists(GRAPH_SETTING);
   graphEnabled = setting && setting.size() == 1 && setting.read() == 1;
+  if (present && !graphEnabled)
+    graphProblem = "Cannot read the history setting. Saved graphs retained.";
   setting.close();
   if (graphEnabled) { if (!graphRecover()) graphProblem = "History recovery needs attention; disable to clear."; }
-  else if (!graphRemoveFiles()) graphProblem = "Unable to reclaim all optional history files.";
+  // Only an explicit clear request may remove the archive.
   xSemaphoreGive(graphMutex);
 }
 

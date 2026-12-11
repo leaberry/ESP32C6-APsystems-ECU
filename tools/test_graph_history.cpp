@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "GRAPH_HISTORY.h"
+#include "STORAGE_BOOT.h"
 #ifndef GRAPH_FREESTANDING_TEST
 #include <cstdio>
 #include <cstdlib>
@@ -115,6 +116,9 @@ class AsyncWebServerRequest {
 #define CHECK(condition) do {if(!(condition))return __LINE__;}while(0)
 extern "C" int testGraphHistory() {
   using namespace graphHistory;
+  CHECK(blankStorage(513, [](size_t, uint8_t *p,size_t n){memset(p,255,n);return true;}));
+  CHECK(!blankStorage(513, [](size_t i,uint8_t *p,size_t n){memset(p,i?0:255,n);return true;}));
+  CHECK(!blankStorage(512, [](size_t,uint8_t*,size_t){return false;}));
   CHECK(stepFor(5)==60&&stepFor(300)==300&&stepFor(301)==360&&stepFor(86400)==86400);
   CHECK(retentionStep(3,60)==60&&retentionStep(4,60)==300&&retentionStep(11,300)==3600);
   CHECK(retentionStep(4,600)==600);
@@ -134,6 +138,9 @@ extern "C" int testGraphHistory() {
   // End of day: save once, coarsen later, and never retry writes every loop.
   clockUtc=20001*86400U;graphLoop();CHECK(SPIFFS.exists(graphPath(20000)));
   writes=writeCalls;graphLoop();graphLoop();CHECK(writeCalls==writes);
+  readLimit=0;graphBegin();readLimit=-1;
+  CHECK(!graphEnabled && graphProblem[0] && SPIFFS.exists(graphPath(20000)));
+  graphProblem="";graphBegin();CHECK(graphEnabled);
   File f=SPIFFS.open(graphPath(20000),"r");Header h={};CHECK(graphValidate(f,h)&&h.step==60);
   Cell row[9];CHECK(graphReadRow(f,h.step,row)&&row[0].watts==999&&row[1].weight==0);
   CHECK(graphReadRow(f,h.step,row)&&row[0].watts==200);f.close();

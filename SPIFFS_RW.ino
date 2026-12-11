@@ -1,9 +1,22 @@
-// ******************   spiffs lezen  *************************
+#include <esp_partition.h>
+#include "STORAGE_BOOT.h"
 
-// als er geen spiffs bestand is dan moet hij eigenlijk altijd een ap openenen
+bool mountStorage() {
+  if (SPIFFS.begin(false)) return true;
+  auto partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
+      ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "spiffs");
+  if (!partition || !blankStorage(partition->size, [partition](size_t offset, uint8_t *data, size_t n) {
+    return esp_partition_read(partition, offset, data, n) == ESP_OK;
+  })) {
+    Serial.println("Storage unavailable. Preserve the flash image before attempting recovery.");
+    return false;
+  }
+  // A merged first-install image leaves this entire partition erased.
+  return SPIFFS.format() && SPIFFS.begin(false);
+}
+
 void SPIFFS_read() {
-  //DebugPrintln("mounting FS...");
- if (SPIFFS.begin(true)) {
+ if (mountStorage()) {
     Serial.println("mounted file system");
     if (!settingsRestoreBoot()) return;
 
