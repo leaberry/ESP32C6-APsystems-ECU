@@ -198,7 +198,7 @@ void loop() {
 // ***************************************************************************
        // before each transmission the connection is tested
        // so we don't do this in the loop
-       haLoop();
+       { StateLock lock(stateMutex); haLoop(); }
        if(Mqtt_Format != 0 ) MQTT_Client.loop(); //looks for incoming messages
 
   //*********************************************************************
@@ -222,10 +222,11 @@ void loop() {
   flightRecorderLoop();
   qt2CaptureLoop();
 
-  // Operator work runs before the polite automatic poller. At most one
-  // inverter transaction (2.5-second bounded wait) can delay an operator op.
-  test_actionFlag();
-  pollSchedulerLoop();
+  {
+    StateLock lock(stateMutex);
+    dispatchCommands();
+    pollSchedulerLoop();
+  }
 
    consoleTransportLoop();
    static uint32_t lastWebSocketCleanupMs = 0;
@@ -237,6 +238,7 @@ void loop() {
 
   // SERIAL: *************** kijk of er data klaar staat op de seriele poort **********************
   if(Serial.available()) {
+       StateLock lock(stateMutex);
        handle_Serial();
    }
 

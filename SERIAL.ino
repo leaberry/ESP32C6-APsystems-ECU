@@ -34,7 +34,7 @@ void handle_Serial () {
               Serial.println(F("10;DELETE=<file>; (delete a file)"));
               Serial.println(F("10;DUMPLOG; (print the in-memory diagnostic trace)"));
               Serial.println(F("10;HEALTH; (perform healthcheck zigbee)"));
-              Serial.println(F("10;INV_REBOOT=x; (reboot an unresponsive inverter)"));
+              Serial.println(F("10;REBOOT_INVERTER=x; (reboot an unresponsive inverter)"));
               Serial.println(F("10;ZB_reset; (reset the cc2530 via its resetpin)"));
               Serial.println(F("10;EDIT=x-AABB; (edit the id of an inverter)"));
               Serial.println(F("10;THROTTLE=x-300; (throttle inv x 300)"));
@@ -44,7 +44,11 @@ void handle_Serial () {
               return;
           } else 
 
-          if (strncasecmp(InputBuffer_Serial+3,"INV_REBOOT",10) == 0) {
+          if (!strncasecmp(InputBuffer_Serial+3, "REBOOT_INVERTER=",16)) {
+            if (!operations.submit(Job::RebootInverter,consoleSlot(InputBuffer_Serial+19)))
+              Serial.println("ECU busy or invalid inverter");
+            return;
+          } else if (strncasecmp(InputBuffer_Serial+3,"INV_REBOOT",10) == 0) {
             scroll(2);
               scroll(4);
               Serial.println(F("\nYou can reboot an inverter when it stopped working."));
@@ -82,14 +86,16 @@ void handle_Serial () {
         } else 
           
            if (strncasecmp(InputBuffer_Serial+3,"EDIT=",5) == 0) {
+             RosterEdit edit;
+             if (!edit.acquired) { Serial.println("ECU busy"); return; }
              int kz = String(InputBuffer_Serial[8]).toInt();
             Serial.print(F("received EDIT=")); Serial.println(String(kz) ); 
               if ( kz > inverterCount-1 ) {
               Serial.println(F("\n\nerror, no such inverter"));
               return;  
               }
-              char invid[5];
-              for(int i=10;  i<15; i++) { invid[i-10] = InputBuffer_Serial[i]; }
+              char invid[5] = {};
+              for(int i=10;  i<14; i++) { invid[i-10] = InputBuffer_Serial[i]; }
               Serial.print(F("\n\nedit inverter ")); Serial.println(String(kz));
               Serial.print(F("id = ")); Serial.println(String(invid));
               strncpy(Inv_Prop[kz].invID, invid, 4);
@@ -133,8 +139,7 @@ void handle_Serial () {
               Serial.println("invalid or unsupported throttle request");
               return;
             }
-            desiredThrottle[kz] = watt;
-            actionFlag = 240 + kz;
+            if (!operations.submit(Job::Limit, kz, watt)) Serial.println("ECU busy");
             return;
           } else 
           //  Serial.println("checking the buffer ");
@@ -254,7 +259,7 @@ void handle_Serial () {
 // ************************ test mosquitto *****************************
             if (strncasecmp(InputBuffer_Serial+3,"TESTMQTT",8) == 0) {  
               ws.textAll("test mosquitto");
-              actionFlag=49; // perform the healthcheck
+              if (!operations.submit(Job::TestBroker)) Serial.println("ECU busy");
               diagNose=true;
               return;             
 

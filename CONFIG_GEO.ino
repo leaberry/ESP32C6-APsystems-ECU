@@ -91,6 +91,6 @@ void handleTimeSave(AsyncWebServerRequest *request) {
       ? constrain(request->getParam("offsetSun", true)->value().toInt(), -15, 15) : 0;
   zomerTijd = false; // legacy field retained only for old configuration migration
 
-  actionFlag = 25;
+  timeChanged = true;
   request->redirect("/time");
 }

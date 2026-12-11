@@ -58,141 +58,53 @@ int readInverterfiles() {
   return count;
 }
 
-    void test_actionFlag() {
-    if(actionFlag == 0) return;
-    //if(actionFlag != 0) Serial.println("test_actionFlag 1 val = " + String(actionFlag));  
-    // ******************  reset the nework data and reboot in AP *************************
-    if (actionFlag == 11 || value == 11)
-    {
-     delay(1000); //reserve time to release the button
-     clearStoredWifiCredentials();
-     WiFi.disconnect(true, true);
-     consoleOut(F("Wi-Fi configuration erased"));
-     ESP.restart();
-    }  
-
-    if (actionFlag == 10) { // the button was pressed a long time, start ap
-     delay(2000); // give the server the time to send the confirm
-     consoleOut("rebooting");
-     write_eeprom();
-     ESP.restart();
+void applyOperatorLimit(int whichInv) {
+  bool applied = setMaxPower(whichInv);
+  if (!applied) desiredThrottle[whichInv] = -1;
+  String message = "throttle inv " + String(whichInv) + (applied ? " success" : " failed");
+  Update_Log(2, message.c_str());
+  if (!savePowerLimit(whichInv, desiredThrottle[whichInv])) {
+    consoleOut("Power-limit storage failed for inverter " + String(whichInv));
+    Update_Log(2, "limit save failed");
   }
+}
     
-    //Serial.println("test_actionFlag 2 val = " + String(actionFlag));
-    // interrrupt button test
-    if (actionFlag == 15) {
-      actionFlag = 0;
-      buttonPressed();
-    }
-     //Serial.println("test_actionFlag 3 val = " + String(actionFlag));
-    if (actionFlag == 60) {
-      actionFlag = 0; //reset the actionflag
-      pairOnActionflag();
-    }
-    if (actionFlag >= 70 && actionFlag <= 72) {
-      uint8_t gridAction = actionFlag;
-      actionFlag = 0;
-      gridProfileHandleAction(gridAction);
-    }
-     //Serial.println("test_actionFlag 4 val = " + String(actionFlag));
-    if (actionFlag == 21) {
-      actionFlag = 0; //reset the actionflag
-      coordinator(true); // start normal operation mode
-    }
- //Serial.println("test_actionFlag 5 val = " + String(actionFlag));
-// mosquitto test **********************************************    
-    if (actionFlag == 24) { // set by the mqtt config page
-        actionFlag = 0; //reset the actionflag
-        MQTT_Client.disconnect();
-       //reset the mqttserver
-        MQTT_Client.setServer(Mqtt_Broker, atoi(Mqtt_Port) );
-        MQTT_Client.setCallback ( MQTT_Receive_Callback ) ;
-        if (Mqtt_Format != 0) mqttConnect(); // reconnect mqtt after change of settings
-    }    
- //Serial.println("test_actionFlag 6 val = " + String(actionFlag));
-    if (actionFlag == 25) {
-      actionFlag = 0; //reset the actionflag
-      getTijd(); // recalculate time after change of settings
-    }
-    //Serial.println("test_actionFlag 7 val = " + String(actionFlag));
-    if (actionFlag > 239 && actionFlag < 249) {
-      int whichInv = actionFlag - 240; // with 248 this would be 8  0 1 2 3 4 5 6 7 8 is in range
-      consoleOut("inside actionFlag: whichInv is " + String(whichInv));
-      actionFlag = 0; //reset the actionflag
-      // als setmaxpower geslaagd is dan 
-      if(setMaxPower(whichInv) == true) {
-         //Inv_Prop[whichInv].throttled = true;
-          String term= "throttle inv " + String(whichInv) + " success";
-          Update_Log(2, term.c_str());
-      } else {
-        // the setPower command failed, so we set out value to 800
-        desiredThrottle[whichInv] = -1;
-        //Inv_Prop[whichInv].throttled = false;
-        String term= "throttle inv " + String(whichInv) + " failed";
-        consoleOut("throttle failed inv " + String(whichInv));
-        Update_Log(2, term.c_str());
-      }
-      // The inverter acknowledgement and flash persistence are separate results.
-      if (savePowerLimit(whichInv, desiredThrottle[whichInv])) {
-        consoleOut("Successfully saved power limit for inverter " + String(whichInv));
-      } else {
-        consoleOut("Power-limit storage failed for inverter " + String(whichInv));
-        Update_Log(2, "limit save failed");
-      }
-
-    //String bestand = "/Inv_Prop" + String(whichInv) + ".str"; // /Inv_Prop0.str
-    //consoleOut("going to write " + bestand );
-    //writeStruct(bestand, whichInv); // alles opslaan in SPIFFS
-    }
-    
-    
-    if (actionFlag == 43) { //triggered by the console
-        actionFlag = 0; //reset the actionflag
-        inverterReboot(iKeuze);
-    }
-    if (actionFlag == 44) { //triggered by the webpage zbtest
-        actionFlag = 0; //reset the actionflag
-        healthCheck(); 
-    }
-    if (actionFlag == 45) { //triggered by the webconsole
-        actionFlag = 0; //reset the actionflag
-        //Serial.println("someone made actionFlag 45 !!"); the uin8_t doesn't allow 301
-        testMessage(true); // the bool decides where to find the input
-    }
-        if (actionFlag == 55) { //triggered by the webconsole
-        actionFlag = 0; //reset the actionflag
-        //Serial.println("someone made actionFlag 45 !!"); the uin8_t doesn't allow 301
-        rawMessage(true); // the bool decides where to find the input
-    }
-    if (actionFlag == 46) { //triggered by the webpage zbtest
-        actionFlag = 0; //reset the actionflag
-        showDir(); 
-    }
-    
-    // polling a single inverter
-    if (actionFlag == 47) { //triggered by the webpage zbtest and mqtt
-        actionFlag = 0; //reset the actionflag
-        polling(iKeuze);
-        if (polled[iKeuze]) inverterInfoMaybeQuery(iKeuze);
-        //events.send( "getall", "message");
-        eventSend(2); 
-    }
-    // query a single inverter
-    if (actionFlag == 57) { //triggered by the webpage zbtest and mqtt
-        actionFlag = 0; //reset the actionflag
-        querying(iKeuze);
-        //events.send( "getall", "message");
-        //eventSend(2); 
-    }
-    //polling all inverters
-    if (actionFlag == 48) { //triggered by the webpage zbtest and mqtt
-        actionFlag = 0; //reset the actionflag
-        ledblink(1,100);
-        pollSchedulerRequest(true);
-    }
-
-    if (actionFlag == 49) { //triggered by console testmqtt
-        actionFlag = 0; //reset the actionflag
+void runOperation(const Operation &op) {
+  if (!Operations::current(op)) {
+    if (op.job == Job::Pair) pendingPairInverter = -1;
+    consoleOut("Command cancelled because the inverter changed");
+    return;
+  }
+  switch (op.job) {
+    case Job::Pair: pairOnActionflag(); break;
+    case Job::GridApply:
+    case Job::GridRead:
+    case Job::GridRestore: gridProfileHandleAction(op.job, op.slot); break;
+    case Job::Coordinator: coordinator(true); break;
+    case Job::Limit:
+      desiredThrottle[op.slot] = op.watts;
+      applyOperatorLimit(op.slot);
+      break;
+    case Job::RebootInverter: inverterReboot(op.slot); break;
+    case Job::Health: healthCheck(); break;
+    case Job::TestFrame:
+    case Job::RawFrame:
+      strlcpy(txBuffer, op.frame, sizeof(txBuffer));
+      if (op.job == Job::TestFrame) testMessage(true);
+      else rawMessage(true);
+      break;
+    case Job::Files: showDir(); break;
+    case Job::Poll:
+      polling(op.slot);
+      if (polled[op.slot]) inverterInfoMaybeQuery(op.slot);
+      eventSend(2);
+      break;
+    case Job::Query: querying(op.slot); break;
+    case Job::PollAll:
+      ledblink(1,100);
+      pollSchedulerRequest(true);
+      break;
+    case Job::TestBroker: {
         ledblink(1,100);
         // always first drop the existing connection
         MQTT_Client.disconnect();
@@ -221,7 +133,37 @@ int readInverterfiles() {
     }
 
 
-} // end test actionflag
+  }
+}
+
+void dispatchCommands() {
+  Operation op;
+  if (operations.claim(op)) {
+    runOperation(op);
+    operations.finish();
+    return;
+  }
+  if (operations.busy()) return;
+  if (buttonPending.exchange(false)) buttonPressed();
+  if (setupRequested.exchange(false)) {
+    delay(1000);
+    clearStoredWifiCredentials();
+    WiFi.disconnect(true, true);
+    ESP.restart();
+  }
+  if (actionFlag.exchange(0) == 10) {
+    delay(2000);
+    write_eeprom();
+    ESP.restart();
+  }
+  if (mqttChanged.exchange(false)) {
+    MQTT_Client.disconnect();
+    MQTT_Client.setServer(Mqtt_Broker, atoi(Mqtt_Port));
+    MQTT_Client.setCallback(MQTT_Receive_Callback);
+    if (Mqtt_Format != 0) mqttConnect();
+  }
+  if (timeChanged.exchange(false)) getTijd();
+}
 
 
 void poll_all() {

@@ -6,8 +6,9 @@ int conflictingInverter(const char *serial, int target, int count) {
 
 void handleInverterconfig(AsyncWebServerRequest *request)
 {
-  if (pendingPairInverter >= 0) {
-    request->send(409, "text/plain", "Wait for pairing to finish before editing inverters");
+  RosterEdit edit;
+  if (!edit.acquired) {
+    request->send(409, "text/plain", "ECU busy. Retry the inverter change shortly.");
     return;
   }
 
@@ -19,7 +20,7 @@ void handleInverterconfig(AsyncWebServerRequest *request)
      request->send(400, "text/plain", "Missing or invalid inverter index");
      return;
    }
-   iKeuze = requestedIndex;
+   const int iKeuze = requestedIndex;
    if (iKeuze < 0 || iKeuze >= YC600_MAX_NUMBER_OF_INVERTERS ||
        !request->hasParam("il") || !request->hasParam("iv") ||
        !request->hasParam("invt") || !request->hasParam("mqidx") ||
@@ -108,8 +109,9 @@ void handleInverterconfig(AsyncWebServerRequest *request)
 // *****************************************************************************************
 void handleInverterdel(AsyncWebServerRequest *request)
 {
-  if (pendingPairInverter >= 0) {
-    request->send(409, "text/plain", "Wait for pairing to finish before editing inverters");
+  RosterEdit edit;
+  if (!edit.acquired) {
+    request->send(409, "text/plain", "ECU busy. Retry the inverter change shortly.");
     return;
   }
 
@@ -122,7 +124,7 @@ void handleInverterdel(AsyncWebServerRequest *request)
      request->send(400, "text/plain", "Missing or invalid inverter index");
      return;
    }
-   iKeuze = requestedIndex;
+   const int iKeuze = requestedIndex;
    String path = "/Inv_Prop" + String(iKeuze) + ".str";
    const int last = inverterCount - 1;
    const String source = "/Inv_Prop" + String(last) + ".str";

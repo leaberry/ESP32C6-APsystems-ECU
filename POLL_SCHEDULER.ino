@@ -121,9 +121,7 @@ void pollSchedulerLoop() {
     return;
   }
 
-  // actionFlag represents an operator request. Yield before starting another
-  // inverter transaction; test_actionFlag() runs before us in loop().
-  if (actionFlag != 0 || (int32_t)(nowMs - pollNextSendMs) < 0) return;
+  if (operations.busy() || actionFlag != 0 || (int32_t)(nowMs - pollNextSendMs) < 0) return;
 
   while (pollNextInverter < YC600_MAX_NUMBER_OF_INVERTERS &&
          strcmp(Inv_Prop[pollNextInverter].invID, "0000") == 0) {

@@ -92,13 +92,13 @@ void MQTT_Receive_Callback(char *topic, byte *payload, unsigned int length)
         consoleOut("output limiting is not supported for this inverter");
         return;
       }
-      desiredThrottle[invert] = throtVal;
-      actionFlag = 240 + invert;  
+      if (!operations.submit(Job::Limit, invert, throtVal)) consoleOut("ECU busy");
     }  
 
     if (!doc["poll"].isNull())
     {
       //now we have a payload like {"poll",1} 
+        if (!doc["poll"].is<int>()) return;
         int inv = doc["poll"].as<int>(); 
         consoleOut( "got message {\"poll\":" + String(inv) + "}" );
 
@@ -107,20 +107,9 @@ void MQTT_Receive_Callback(char *topic, byte *payload, unsigned int length)
              
             //ws.textAll( "found {\"poll\" " + String(inv) + "}\"" );
             
-            iKeuze = inv;
-            if(iKeuze == 99) {
-                actionFlag = 48; // takes care for the polling of all inverters
-                return;  
-            }
-
-            if ( iKeuze < inverterCount ) 
-            { 
-              actionFlag = 47; // takes care for the polling
-              return;
-            } else {
-               consoleOut("mqtt error no inv " + String(iKeuze));
-              return;         
-            }
+            if (inv != 99 && (inv < 0 || inv >= inverterCount)) return;
+            if (!(inv == 99 ? operations.submit(Job::PollAll) : operations.submit(Job::Poll, inv)))
+              consoleOut("ECU busy");
         }
         else
         {

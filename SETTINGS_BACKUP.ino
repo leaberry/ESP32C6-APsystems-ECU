@@ -341,6 +341,8 @@ void settingsReceive(AsyncWebServerRequest *request,bool apply) {
   if(!request->hasHeader("X-ECU-Restore") || request->getHeader("X-ECU-Restore")->value()!="confirmed") {
     request->send(400,"text/plain","Restore confirmation is required.");return;
   }
+  RosterEdit edit;
+  if (!edit.acquired) {request->send(409,"text/plain","ECU busy. Retry shortly.");return;}
   portENTER_CRITICAL(&settingsStageMux);
   bool acquired=!settingsStageBusy; if(acquired) settingsStageBusy=true;
   portEXIT_CRITICAL(&settingsStageMux);

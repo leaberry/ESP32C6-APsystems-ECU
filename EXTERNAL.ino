@@ -49,8 +49,8 @@ if ( intern ) {    //DebugPrintln("the request comes from inside the network");
       request->send(400, "text/plain", "Output limiting is not supported for this inverter model");
       return;
     }
-    desiredThrottle[Invert] = throtVal;
-    actionFlag = 240+Invert;
+    if (!operations.submit(Job::Limit, Invert, throtVal))
+      return request->send(409, "text/plain", "ECU busy");
     String term = "attempt throttling inverter " + String(Invert) + " to " + String(throtVal);
     request->send ( 200, "text/plain", term );
     return;
@@ -73,10 +73,9 @@ if ( intern ) {    //DebugPrintln("the request comes from inside the network");
           return;
       }               
                   
-     iKeuze = inv;
+     if (!operations.submit(Job::Poll, inv)) return request->send(409, "text/plain", "ECU busy");
      teZenden = "polled inverter " + String(inv);
      request->send ( 200, "text/plain", teZenden ); 
-     actionFlag = 47; // takes care for the polling
      return;
      }
 

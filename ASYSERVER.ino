@@ -449,7 +449,7 @@ server.on("/setup", HTTP_GET, [](AsyncWebServerRequest *request) {
   String toSend = F("<!DOCTYPE html><html><head><script type='text/javascript'>setTimeout(function(){ window.location.href='/back'; }, 5000 ); </script>");
   toSend += F("</head><body><center><h2>OK the accesspoint is started.</h2>Wait unil the led goes on.<br><br>Then go to the wifi-settings on your pc/phone/tablet and connect to ESP32-ECU");
   request->send ( 200, "text/html", toSend ); //zend bevestiging
-  actionFlag = 11;
+  setupRequested = true;
 });
 
 server.on("/system", HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -459,7 +459,7 @@ handleAbout(request);
 });
 server.on("/radio-test", HTTP_GET, [](AsyncWebServerRequest *request) {
   if (!loginBoth(request, "admin")) return;
-  actionFlag = 44;
+  if (!operations.submit(Job::Health)) return request->send(409, "text/plain", "ECU busy");
   request->send( 200, "text/html", "<center><br><br><h3>checking radio.. please wait a minute.<br>Then you can find the result in the journal.<br><br><a href=\'/journal\'>click here</a></h3>" );
 });
 
@@ -499,12 +499,7 @@ server.on("/inverter/pair", HTTP_GET, [](AsyncWebServerRequest *request) {
   if (!inverterRequestIndex(request, "inv", false, requestedIndex)) {
     request->send(400, "text/plain", "Missing or invalid inverter index"); return;
   }
-  if (actionFlag != 0 || pendingPairInverter >= 0) {
-    request->send(409, "text/plain", "The ECU is already processing another operation"); return;
-  }
-  iKeuze = requestedIndex;
-  //DebugPrintln(F("pairing requested"));
-  handlePair(request);
+  handlePair(request, requestedIndex);
 });
 
 server.on("/inverter/delete", HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -575,16 +570,16 @@ if (!inverterRequestIndex(request, "inv", false, requestedIndex)) { request->sen
     if (!request->hasParam("inv", true) || !request->hasParam("op", true)) {
       request->send(400, "text/plain", "missing inverter or operation"); return;
     }
-    int target = request->getParam("inv", true)->value().toInt();
-    if (target < 0 || target >= inverterCount) {
-      request->send(400, "text/plain", "invalid inverter"); return;
-    }
-    gridProfileTarget = target;
+    String index = request->getParam("inv", true)->value();
+    if (index.length() != 1 || !isDigit(index[0]) || index.toInt() >= inverterCount)
+      return request->send(400, "text/plain", "invalid inverter");
     String op = request->getParam("op", true)->value();
-    if (op == "apply") actionFlag = 70;
-    else if (op == "read") actionFlag = 71;
-    else if (op == "restore") actionFlag = 72;
-    else { request->send(400, "text/plain", "invalid operation"); return; }
+    Job job;
+    if (op == "apply") job = Job::GridApply;
+    else if (op == "read") job = Job::GridRead;
+    else if (op == "restore") job = Job::GridRestore;
+    else return request->send(400, "text/plain", "invalid operation");
+    if (!operations.submit(job, index.toInt())) return request->send(409, "text/plain", "ECU busy");
     request->redirect("/grid-profile");
   });
 

@@ -9,7 +9,6 @@
 
 const char GRID_PROFILE_FILE[] = "/grid-profile.json";
 File gridProfileUploadFile;
-uint8_t gridProfileTarget = 0;
 static char gridProfileStatus[256] = "No profile operation has run.";
 
 struct GridProtectionValue { char code[3]; float value; };
@@ -436,10 +435,10 @@ static bool gridRestoreBackup(uint8_t which) {
   return gridExecute(which, before, plan, true);
 }
 
-void gridProfileHandleAction(uint8_t action) {
-  if(action==70) gridApplyUploadedProfile(gridProfileTarget);
-  else if(action==71){GridProtectionSnapshot s;gridSetStatus(gridReadProtection(gridProfileTarget,s)?"Read "+String(s.count)+" protection values from inverter "+String(gridProfileTarget)+".":"Protection read failed or family unsupported.");}
-  else if(action==72) gridRestoreBackup(gridProfileTarget);
+void gridProfileHandleAction(Job action, int target) {
+  if(action == Job::GridApply) gridApplyUploadedProfile(target);
+  else if(action == Job::GridRead){GridProtectionSnapshot s;gridSetStatus(gridReadProtection(target,s)?"Read "+String(s.count)+" protection values from inverter "+String(target)+".":"Protection read failed or family unsupported.");}
+  else if(action == Job::GridRestore) gridRestoreBackup(target);
 }
 
 static void gridProfileLegacyPage(AsyncWebServerRequest *request) {

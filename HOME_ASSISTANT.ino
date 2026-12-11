@@ -197,7 +197,7 @@ void haReceive(char *topic,uint8_t *payload,unsigned int length) {
      command["session"]!=haSession||command["value"].as<int>()<20||command["value"].as<int>()>500) {
     haControlStatus[which]="rejected: invalid or stale command";return;
   }
-  if(haControl>=0||actionFlag||!haFresh(which)||!polled[which]||pollingNightModeActive()) {
+  if(haControl>=0||operations.busy()||actionFlag||!haFresh(which)||!polled[which]||pollingNightModeActive()) {
     haControlStatus[which]="rejected: busy or inverter unavailable";return;
   }
   haControl=which;haControlSession=haSession;haControlValue=command["value"];haControlStatus[which]="pending";strlcpy(haControlSerial,Inv_Prop[which].invSerial,13);
@@ -312,7 +312,7 @@ void haLoop() {
   }
   haClient.loop();
   haEnergyCommit();
-  if(haControl>=0&&!actionFlag) {
+  if(haControl>=0&&!operations.busy()&&!actionFlag) {
     int which=haControl;haControl=-1;
     if(!haClient.connected()||haControlSession!=haSession){haControlStatus[which]="failed: MQTT session changed";return;}
     // Serial identity is rechecked against the last observed telemetry slot.

@@ -3,205 +3,58 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
   if (!info->final || info->index != 0 || info->len != len ||
       info->opcode != WS_TEXT || len < 3 || len >= sizeof(txBuffer))
     return;
-  memcpy(txBuffer, data, len);
-  txBuffer[len] = '\0';
-
-  if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT)
-  {
-      //diagNose = 2; // direct the output to ws
-
-     
-           if (strncasecmp(txBuffer+3,"INV_REBOOT",10) == 0) {
-              consoleQueueText("\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n<br>");
-              consoleQueueText("Reboot an inverter that stopped working.");
-              consoleQueueText("Characteristics: not responsive, (slow blinking red led).");
-              consoleQueueText("type REBOOT_INVERTER=x (x=inverternumber 0, 1 etc.)");
-              consoleQueueText("DISCLAIMER: THIS HAS NOT BEEN TESTED, USE AT YOUR OWN RISK!");
-              return;
-          } else         
-
-          if (strncasecmp(txBuffer+3,"POLL=",5) == 0) {
-            //input can be 10;POLL=0; 
-            //ws.textAll("received " + String( (char*)data) + "<br>"); 
-              int kz = String(txBuffer[8]).toInt();
-              if (kz == 9) {
-                consoleQueueText("poll all inverters");
-                actionFlag = 48;
-                return;
-              }
-              if (kz < 0 || kz > inverterCount - 1) {
-                consoleQueueText("error, no such inverter");
-                return;
-              }
-              consoleQueueText("poll inverter " + String(kz));
-              iKeuze=kz;
-              actionFlag=47;
-              return;
-          } else 
-          if (strncasecmp(txBuffer+3,"QUERY=",6) == 0) {
-            //input can be 10;QUERY=0; 
-            //ws.textAll("received " + String( (char*)data) + "<br>"); 
-              //int kz = String(txBuffer[9]).toInt();
-              int kz = atoi(txBuffer + 9);
-              if ( kz > inverterCount-1 ) {
-              consoleQueueText("error, no such inverter");
-              return;  
-              }
-              consoleQueueText("console query inverter " + String(kz));
-              iKeuze=kz;
-              actionFlag=57;
-              return;
-          } else
-
-          if (strncasecmp(txBuffer+3,"THROTTLE=",9) == 0) {
-            //input can be 10;EDIT=0-AABB; 
-            char *first = txBuffer + 12;
-            char *second = strchr(first, '-');
-            if (!second) return;
-            *second = '\0';
-            int kz = atoi(first);
-            int watt = atoi(second + 1);
-            if (!inverterSupportsThrottle(kz) || watt < 20 || watt > 500) {
-              consoleQueueText("invalid or unsupported throttle request");
-              return;
-            }
-            desiredThrottle[kz] = watt;
-            actionFlag = 240 + kz;
-            consoleQueueText("actionFlag=" + String(actionFlag));
-            return;
-          } else  
-          if (strncasecmp(txBuffer+3,"EDIT=",5) == 0) {
-            //input can be 10;EDIT=0-AABB; 
-            //ws.textAll("received " + String( (char*)data) + "<br>"); 
-              int kz = String(txBuffer[8]).toInt();
-              if ( kz > inverterCount-1 ) {
-              consoleQueueText("error, no such inverter");
-              return;  
-              }
-              char invid[5];
-              for(int i=10;  i<15; i++) { invid[i-10] = txBuffer[i]; }
-              consoleQueueText("edit inverter " + String(kz));
-              consoleQueueText("id = " + String(invid));
-              strncpy(Inv_Prop[kz].invID, invid, 4);
-              String bestand = "/Inv_Prop" + String(kz) + ".str"; // /Inv_Prop0.str
-              if (!writeStruct(bestand, kz)) {
-                leesStruct(bestand);
-                consoleQueueText("Inverter save failed");
-              }
-              return;
-          } else 
-           
-           if (strncasecmp(txBuffer+3,"HEALTH",6) == 0) {  
-              consoleQueueText("check zb system");
-              actionFlag=44; // perform the healthcheck
-              return;             
-          } else          
-
-   
- // ************  test mosquitto *******************************          
-           if (strncasecmp(txBuffer+3,"TESTMQTT",8) == 0) {  
-              consoleQueueText("test mosquitto");
-              actionFlag=49; // perform the healthcheck
-              return;             
-          } else 
-
-           if (strncasecmp(txBuffer+3,"CLEAR",5) == 0) {  
-              consoleQueueText("clearWindow");
-              return;             
-          } else
-
-          if (strncasecmp(txBuffer+3,"REBOOT_INVERTER=",16) == 0) {
-              int kz = String(txBuffer[19]).toInt();
-              consoleQueueText("reboot inverter " + String(kz));
-              if ( kz > inverterCount-1 ) 
-              {
-                 consoleQueueText("error, non-excisting inverter");
-                 return;  
-              }
-                 actionFlag = 34;
-              return;
-          } else
-
-           if (strncasecmp(txBuffer+3,"FILES",5) == 0) {  
-              //we do this in the loop
-              consoleQueueText("listing files..\n");
-              actionFlag = 46;
-              return;             
-          
-          } else 
- 
- 
- // ********************** zigbee test new*****************************          
-           if (strncasecmp(txBuffer+3,"ZBT=",4) == 0) {  
-              consoleQueueText("going to send a teststring, len=" + String(len));
-              //we do this in the loop
-              actionFlag = 45;
-              return;             
-          } else 
- // ********************** zigbee test raw *****************************          
-           if (strncasecmp(txBuffer+3,"SENDRAW=",8) == 0) {  
-              consoleQueueText("send a raw message, len=" + String(len));
-              //we do this in the loop
-              actionFlag = 55;
-              return;             
-          } else 
-           if (!strncasecmp(txBuffer+3,"ERASE",5) || !strncasecmp(txBuffer+3,"DELETE=",7)) {
-             consoleQueueText("Use Menu > Inverters to remove an inverter.");
-             return;
-           } else
-      if (strncasecmp(txBuffer+3, "DIAG",4) == 0) // normal operation
-      {
-         switch(diagNose) {
-         case 0: 
-            diagNose = 1; 
-            break;
-         case 1:
-            diagNose = 2; 
-            break;            
-         default:
-            diagNose = 0; 
-            break; 
-         }
-         consoleQueueText("set diagnose to " + String(diagNose) );
-         write_eeprom();
-         return;   
-// ****************************************************************
-      } else      
-      
-     if (strncasecmp(txBuffer+3, "INIT_N",6) == 0) // normal operation
-      {
-         consoleQueueText("command = " + String(txBuffer) );
-         actionFlag = 21;
-         diagNose=true;
-         return;
-// ***************************************************************
-//      } else 
-//
-//      if (strncasecmp(txBuffer+3, "INIT_P",6) == 0)  // pairing
-//      {
-//         ws.textAll("command = " + String(txBuffer) );  
-//         actionFlag = 22;
-
-#ifdef TEST
-      } else 
-
-      if (strncasecmp(txBuffer+3, "TESTINV",7) == 0)  
-      {
-         consoleQueueText("command = " + String(txBuffer) );
- //          which = String(txBuffer[10]).toInt();
-  //         ws.textAll("chosen = " + String(which) );
- 
-         actionFlag = 122;
-#endif      
-      
- 
-      } else {
-
-       
-       consoleQueueText("unknown command");
-      }
-  
-  }
+  char buffer[sizeof(txBuffer)] = {};
+  memcpy(buffer, data, len);
+  const char *cmd = buffer + 3;
+  auto submit = [&](Job job, int slot = -1, int watts = 0, const char *frame = nullptr) {
+    consoleQueueText(operations.submit(job, slot, watts, frame) ? "Command queued" : "ECU busy or invalid inverter");
+  };
+  if (!strncasecmp(cmd, "INV_REBOOT", 10)) {
+    consoleQueueText("REBOOT_INVERTER=x uses a zero-based inverter number. This command is untested.");
+  } else if (!strncasecmp(cmd, "REBOOT_INVERTER=", 16)) {
+    submit(Job::RebootInverter, consoleSlot(cmd + 16));
+  } else if (!strncasecmp(cmd, "POLL=", 5)) {
+    int slot = consoleSlot(cmd + 5);
+    if (slot == 9) submit(Job::PollAll);
+    else submit(Job::Poll, slot);
+  } else if (!strncasecmp(cmd, "QUERY=", 6)) {
+    int slot = consoleSlot(cmd + 6);
+    if (!inverterSupportsThrottle(slot)) consoleQueueText("Invalid inverter or unsupported limit readback");
+    else submit(Job::Query, slot);
+  } else if (!strncasecmp(cmd, "THROTTLE=", 9)) {
+    int slot = cmd[9] - '0';
+    int watts = cmd[10] == '-' ? atoi(cmd + 11) : 0;
+    if (!inverterSupportsThrottle(slot) || watts < 20 || watts > 500)
+      consoleQueueText("Invalid or unsupported throttle request");
+    else submit(Job::Limit, slot, watts);
+  } else if (!strncasecmp(cmd, "EDIT=", 5)) {
+    RosterEdit edit;
+    if (!edit.acquired) return consoleQueueText("ECU busy");
+    int slot = cmd[5] - '0';
+    if (slot < 0 || slot >= inverterCount || cmd[6] != '-' ||
+        strspn(cmd + 7, "0123456789abcdefABCDEF") != 4)
+      return consoleQueueText("Expected EDIT=0-AABB");
+    String path = "/Inv_Prop" + String(slot) + ".str";
+    inverters saved = Inv_Prop[slot];
+    memcpy(Inv_Prop[slot].invID, cmd + 7, 4);
+    if (!writeStruct(path, slot)) {
+      Inv_Prop[slot] = saved;
+      consoleQueueText("Inverter save failed");
+    }
+  } else if (!strncasecmp(cmd, "HEALTH", 6)) submit(Job::Health);
+  else if (!strncasecmp(cmd, "TESTMQTT", 8)) submit(Job::TestBroker);
+  else if (!strncasecmp(cmd, "CLEAR", 5)) consoleQueueText("clearWindow");
+  else if (!strncasecmp(cmd, "FILES", 5)) submit(Job::Files);
+  else if (!strncasecmp(cmd, "ZBT=", 4)) submit(Job::TestFrame, -1, 0, buffer);
+  else if (!strncasecmp(cmd, "SENDRAW=", 8)) submit(Job::RawFrame, -1, 0, buffer);
+  else if (!strncasecmp(cmd, "ERASE", 5) || !strncasecmp(cmd, "DELETE=", 7))
+    consoleQueueText("Use Menu > Inverters to remove an inverter.");
+  else if (!strncasecmp(cmd, "DIAG", 4)) {
+    diagNose = (diagNose + 1) % 3;
+    consoleQueueText("set diagnose to " + String(diagNose));
+    write_eeprom();
+  } else if (!strncasecmp(cmd, "INIT_N", 6)) submit(Job::Coordinator);
+  else consoleQueueText("Unknown command");
 }
 
 void onEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType type,

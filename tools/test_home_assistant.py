@@ -73,6 +73,11 @@ char ECU_ID[13]="123456789ABC",haDiscoveryPrefix[49]="homeassistant",fleetName[3
 char Mqtt_Broker[65]="broker",Mqtt_Port[8]="1883",Mqtt_Username[33]="",Mqtt_Password[33]="";
 const char *VERSION="test";
 int inverterCount=2,actionFlag=0,desiredThrottle[9];unsigned long pollIntervalSeconds=30;
+enum class Job {Limit, Poll, PollAll};
+struct {bool busy(){return actionFlag!=0;}
+ bool submit(Job job,int slot=-1,int watts=0){
+   if(job==Job::Limit){actionFlag=240+slot;desiredThrottle[slot]=watts;}return true;
+ }}operations;
 struct {char invSerial[13];char invLocation[33];int invType;bool conPanels[4];}Inv_Prop[9];
 struct {float pw_total,heath,acv,acvL2,acvL3,freq,power[4],dcv[4],dcc[4];bool radioMetricsValid;int radioRssi,radioLqi;}Inv_Data[9];
 bool polled[9],night=false,applySuccess=true;int commands=0,lastCommandInverter=-1;

@@ -147,6 +147,7 @@ harness+=r'''
 #include "SETTINGS_UI.h"
 bool denied=false;
 int actionFlag=0;
+struct RosterEdit{bool acquired=true;};
 char pswd[33]="0000",ECU_ID[13]="123456789ABC";
 bool checkRemote(const String &){return denied;}
 String ecuPageStart(const String &,const String &){return "page";}
@@ -188,7 +189,7 @@ boot=(root/'ESP32C6-APsystems-ECU.ino').read_text()
 boot=boot[boot.index('  preferences.begin(POWER_LIMIT_NAMESPACE'):boot.index('   String key = "req";')]
 harness+='\nvoid loadBootLimits(){Preferences preferences;\n'+boot+'\npreferences.end();}\n'
 
-action=function((root/'HELPERS.ino').read_text(), '    if (actionFlag > 239 && actionFlag < 249)')
+action=function((root/'HELPERS.ino').read_text(), 'void applyOperatorLimit(')
 harness+=r'''
 bool commandSucceeds=true;
 std::string lastLimitLog;
@@ -196,7 +197,7 @@ void consoleOut(String){}
 void Update_Log(int,const char *message){lastLimitLog=message;}
 bool setMaxPower(int){return commandSucceeds;}
 '''
-harness+='void runLimitAction(){\n'+action+'}\n'
+harness+=action+'\nvoid runLimitAction(){applyOperatorLimit(actionFlag-240);actionFlag=0;}\n'
 
 
 harness+=r'''

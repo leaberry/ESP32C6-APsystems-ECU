@@ -37,6 +37,11 @@ struct AsyncWebServerRequest{
 };
 struct {int invType;} Inv_Prop[9];
 int inverterCount=2,desiredThrottle[9]={},actionFlag=0;
+enum class Job {Limit, Poll, PollAll};
+struct {bool busy(){return actionFlag!=0;}
+ bool submit(Job job,int slot=-1,int watts=0){
+   if(job==Job::Limit){actionFlag=240+slot;desiredThrottle[slot]=watts;}return true;
+ }}operations;
 char requestUrl[100]={};String toSend;
 size_t strlcpy(char *d,const char *s,size_t n){snprintf(d,n,"%s",s);return strlen(s);}
 ''' + (root/'SETPOWER.ino').read_text(encoding='utf-8').split('bool setMaxPower(',1)[0] + form + confirm + r'''

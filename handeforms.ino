@@ -29,7 +29,7 @@ bool handleForms(AsyncWebServerRequest *request)
           request->send(500, "text/plain", "Could not store MQTT settings.");
           return false;
         }
-        actionFlag=24; // reconnect with these settings
+        mqttChanged = true; // reconnect with these settings
         return true;
   } else
 // the request is something like pMax=200 MPW=0 
@@ -64,38 +64,10 @@ bool handleForms(AsyncWebServerRequest *request)
          request->send(400, "text/plain", "Output limiting is not supported for this inverter model");
          return false;
        }
-       desiredThrottle[Inv] = throttle;
-       
-       //Inv_Prop[Inv].maxPower = request->getParam("pMax")->value().toInt();
-      //{
-        //  int add; // to determin which inverter we are editing
-          // if(request->hasParam("maxP0")) {Inv_Prop[0].maxPower = request->getParam("maxP0")->value().toInt(); add=0;}
-          // if(request->hasParam("maxP1")) {Inv_Prop[1].maxPower = request->getParam("maxP1")->value().toInt(); add=1;}
-          // if(request->hasParam("maxP2")) {Inv_Prop[2].maxPower = request->getParam("maxP2")->value().toInt(); add=2;}
-          // if(request->hasParam("maxP3")) {Inv_Prop[3].maxPower = request->getParam("maxP3")->value().toInt(); add=3;}
-          // if(request->hasParam("maxP4")) {Inv_Prop[4].maxPower = request->getParam("maxP4")->value().toInt(); add=4;}
-          // if(request->hasParam("maxP5")) {Inv_Prop[5].maxPower = request->getParam("maxP5")->value().toInt(); add=5;}
-          // if(request->hasParam("maxP6")) {Inv_Prop[6].maxPower = request->getParam("maxP6")->value().toInt(); add=6;}     
-          // if(request->hasParam("maxP7")) {Inv_Prop[7].maxPower = request->getParam("maxP7")->value().toInt(); add=7;}
-          // if(request->hasParam("maxP8")) {Inv_Prop[8].maxPower = request->getParam("maxP8")->value().toInt(); add=8;}
-          //for (int i = 0; i <= 8; i++) {
-          //    String paramName = "maxP" + String(i);
-          //    Serial.println("parameter name = " + paramName);
-          //    if (request->hasParam(paramName)) {
-          //        Inv_Prop[i].maxPower = request->getParam(paramName)->value().toInt();
-          //       add = i;
-          //        break;
-          //    }
-          //}
-                
-          Serial.println("desiredThrottle[Inv] set to = " + String(desiredThrottle[Inv])); 
-          
-
-          
-          
-          actionFlag=240 + Inv; // save the settings and send zigbee to inverter
-          Serial.println("actionFlag set to " + String(actionFlag));
-          //Serial.println("setting the return url to /inverter-details?inv=");
+       if (!operations.submit(Job::Limit, Inv, throttle)) {
+         request->send(409, "text/plain", "ECU busy");
+         return false;
+       }
           String toReturn = "/inverter-details?inv=" + String(Inv);
           strlcpy(requestUrl, toReturn.c_str(), sizeof(requestUrl));
           Serial.println("requestUrl = " + String(requestUrl));

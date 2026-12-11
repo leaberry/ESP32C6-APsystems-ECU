@@ -1,18 +1,17 @@
 // The HTTP handler only schedules work; loop() owns the radio transaction.
-void handlePair(AsyncWebServerRequest *request) {
+void handlePair(AsyncWebServerRequest *request, int which) {
   uint8_t serial[6];
-  if (iKeuze < 0 || iKeuze >= inverterCount ||
-      !pairSerialBytes(Inv_Prop[iKeuze].invSerial, serial)) {
+  if (which < 0 || which >= inverterCount ||
+      !pairSerialBytes(Inv_Prop[which].invSerial, serial)) {
     request->send(400, "text/plain", "Save a valid 12-digit inverter serial first");
     return;
   }
-  pendingPairInverter = iKeuze;
-  lastPairInverter = iKeuze;
-  lastPairSucceeded = false;
-  // Keep the stored ID intact. Pending/result status is separate from routing.
-  actionFlag = 60;
+  if (!operations.submit(Job::Pair, which)) {
+    request->send(409, "text/plain", "ECU busy");
+    return;
+  }
   String page = FPSTR(WAIT_PAIR);
-  page.replace("{#}", String(iKeuze));
+  page.replace("{#}", String(which));
   request->send(200, "text/html", page);
 }
 

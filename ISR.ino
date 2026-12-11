@@ -15,7 +15,7 @@
 // next we check if the button was short or long pressed.
 
  IRAM_ATTR void isr() {
- actionFlag = 15;
+ buttonPending = true;
  }
 
 void buttonPressed() {
@@ -84,7 +84,7 @@ void buttonPressed() {
          if (val == 0) // still pressed
          { 
                Serial.println(F("button still pressed, open accesspoint"));
-               actionFlag = 11;
+               setupRequested = true;
                //attachInterrupt(digitalPinToInterrupt(knop), isr, FALLING);
                return;
                       

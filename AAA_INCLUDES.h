@@ -104,7 +104,6 @@ time_t ecuSunRise(sunMoon &solar, time_t value);
 time_t ecuSunSet(sunMoon &solar, time_t value);
 extern const char GRID_PROFILE_FILE[];
 extern File gridProfileUploadFile;
-extern uint8_t gridProfileTarget;
 extern const char ENERGY_PAGE[];
 bool gridProfileValidateFile();
 //#include "Async_TCP.h" //we include the customized one
@@ -162,7 +161,11 @@ int testCounter = 0;
 //  byte mDay = 0;
 //  String  maan = "";
   volatile bool identityRestartPending = false;
-  uint8_t actionFlag = 0;
+  // Restart, setup, button and configuration notifications coalesce independently.
+  #include <atomic>
+  std::atomic<int> actionFlag{0};
+  std::atomic<bool> setupRequested{false}, buttonPending{false};
+  std::atomic<bool> mqttChanged{false}, timeChanged{false};
   uint8_t midnightFlag = 0;
  // variables wificonfig
   char pswd[33] = "";
@@ -273,6 +276,7 @@ long  mqtt_lastConnect = 0;
   int pendingPairInverter = -1;
   int lastPairInverter = -1;
   bool lastPairSucceeded = false;
+#include "OPERATION.h"
 //  int inverterTopoll = 0;
   bool timeRetrieved = false;
   int networksFound = 0; // used in the portal
