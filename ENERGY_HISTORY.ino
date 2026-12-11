@@ -253,6 +253,7 @@ void energyHistoryBegin() {
     history.close();
   }
   energyDateKey = energyLocalDateKey();
+  if (energyDateKey <= energyLastPersistedDateKey) energyDateKey = 0;
   // A user-requested current-day checkpoint survives an orderly shutdown
   // without pretending the day has ended. If the ECU was off across midnight,
   // promote that last snapshot to the finalized journal before starting today.
@@ -272,7 +273,10 @@ void energyRecordDelta(uint8_t which, float deltaWh) {
 
   haEnergyCredit(which, deltaWh);
   uint32_t today = energyLocalDateKey();
-  if (today && !energyDateKey) energyDateKey = today;
+  if (today > energyLastPersistedDateKey && !energyDateKey) {
+    energyDateKey = today;
+    energyLoadCheckpoint();
+  }
   energyFractionWh[which] += deltaWh;
   uint32_t wholeWh = (uint32_t)floorf(energyFractionWh[which]);
   if (!wholeWh) return;
@@ -360,7 +364,9 @@ bool energySaveTodayCheckpoint(String &message) {
 void energyHistoryLoop() {
   energyFlushPending();
   uint32_t today = energyLocalDateKey();
-  if (!today) return;
+  // A corrected clock may revisit a finalized date. Keep accumulating in
+  // the open day, or hold undated production until the first new date.
+  if (today <= energyLastPersistedDateKey || today < energyDateKey) return;
   if (!energyDateKey) {
     energyDateKey = today;
     energyLoadCheckpoint();
@@ -486,7 +492,7 @@ uint64_t energyLifetimeWhFor(uint8_t which) {
   uint64_t pending = 0;
   for (uint8_t i = 0; i < energyPendingCount; ++i) pending += energyPending[i].wh[which];
   return energyPersistedWh[which] + pending +
-      (energyLastPersistedDateKey == energyDateKey ? 0 : energyTodayWh[which]);
+      (energyDateKey && energyLastPersistedDateKey == energyDateKey ? 0 : energyTodayWh[which]);
 }
 
 uint32_t energyTodayWhFor(uint8_t which) {

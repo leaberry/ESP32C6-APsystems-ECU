@@ -107,7 +107,7 @@ harness += r'''
 // Exercise the actual energy accumulation/rollover code, stubbing flash only.
 constexpr int YC600_MAX_NUMBER_OF_INVERTERS=1;
 bool timeRetrieved=true;
-uint32_t energyDateKey=0, energyTodayWh[1]={}, energyHourlyWh[1][24]={};
+uint32_t energyLastPersistedDateKey=0,energyDateKey=0, energyTodayWh[1]={}, energyHourlyWh[1][24]={};
 float energyFractionWh[1]={};
 int finalized=0;
 std::string String(float v) { return std::to_string(v); }

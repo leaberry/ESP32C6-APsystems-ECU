@@ -112,6 +112,13 @@ int main() {
     invalid.dateKey=20260229;
     invalid.crc=energyCrc32((uint8_t*)&invalid,offsetof(EnergyDayRecord,crc));
     assert(!energyValidRecord(invalid));
+    disk=original; day=11; energyHistoryBegin();
+    day=10; energyHistoryLoop(); energyRecordDelta(0,20);
+    day=11; energyHistoryLoop(); day=12; energyHistoryLoop();
+    assert(energyDateKey==20261212 && energyLifetimeWhFor(0)==120);
+    day=11; energyHistoryBegin(); energyRecordDelta(0,5);
+    assert(!energyDateKey && energyLifetimeWhFor(0)==125);
+    day=12; energyHistoryLoop(); assert(energyDateKey==20261212 && energyTodayWhFor(0)==5);
     disk.clear(); energyHistoryBegin();
     energyRecordDelta(0,55); assert(energySaveTodayCheckpoint(message));
     failRemove=true; assert(!energyWipeHistory(message));
