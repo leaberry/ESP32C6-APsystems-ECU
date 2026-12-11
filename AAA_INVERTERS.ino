@@ -1,3 +1,9 @@
+int conflictingInverter(const char *serial, int target, int count) {
+  for (int slot = 0; slot < count; ++slot)
+    if (slot != target && !strcmp(Inv_Prop[slot].invSerial, serial)) return slot;
+  return -1;
+}
+
 void handleInverterconfig(AsyncWebServerRequest *request)
 {
   if (pendingPairInverter >= 0) {
@@ -31,6 +37,11 @@ void handleInverterconfig(AsyncWebServerRequest *request)
        request->send(400, "text/plain", "Inverter serial number must contain only digits");
        return;
      }
+   }
+   int conflict = conflictingInverter(submittedSerial.c_str(), requestedIndex, inverterCount);
+   if (conflict >= 0) {
+     request->send(409, "text/plain", "Serial number already belongs to inverter " + String(conflict + 1));
+     return;
    }
    const inverters previousProperties = Inv_Prop[iKeuze];
    inverters candidate = previousProperties;

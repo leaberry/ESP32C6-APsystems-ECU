@@ -180,6 +180,7 @@ struct AsyncWebServerRequest {
 struct {template<class... T>void on(T...){}} server;
 '''
 harness+=function((root/"SPIFFS_RW.ino").read_text(),"bool leesStruct(")
+harness+=function((root/"AAA_INVERTERS.ino").read_text(),"int conflictingInverter(")
 harness+=source
 # Exercise the production startup load block.
 boot=(root/'ESP32C6-APsystems-ECU.ino').read_text()
@@ -231,6 +232,12 @@ void restored(){
 }
 #include "DURABLE_FILE.h"
 int main(){
+ strcpy(Inv_Prop[0].invSerial,"111111111111");
+ strcpy(Inv_Prop[1].invSerial,"222222222222");
+ assert(conflictingInverter("111111111111",2,2)==0);
+ assert(conflictingInverter("111111111111",1,2)==0);
+ assert(conflictingInverter("222222222222",1,2)==-1);
+ assert(conflictingInverter("333333333333",2,2)==-1);
  for (int fail=1;fail<=4;fail++) {
    files.clear(); files["/profile"]="prior"; mutations=0; failAt=fail;
    assert(!replaceBytes("/profile",(const uint8_t*)"new",3));
