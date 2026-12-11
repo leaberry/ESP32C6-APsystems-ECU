@@ -62,10 +62,29 @@ void handleInverterconfig(AsyncWebServerRequest *request)
    const int inputs = candidate.invType == 1 || candidate.invType == 3 ? 4 : 2;
    for (int panel = 0; panel < 4; ++panel)
      candidate.conPanels[panel] = panel < inputs && request->hasParam("pan" + String(panel + 1));
+   bool newOwner = iKeuze == inverterCount || strcmp(candidate.invSerial, previousProperties.invSerial);
+   if (newOwner && (!energyBindHistory() ||
+       !detachSlotLimit(iKeuze, iKeuze == inverterCount ? nullptr : previousProperties.invSerial))) {
+     request->send(500, "text/plain", "Cannot preserve history or saved limits. Check storage.");
+     return;
+   }
    const String path = "/Inv_Prop" + String(iKeuze) + ".str";
    if (!replaceBytes(path, (const uint8_t *)&candidate, sizeof(candidate))) {
      request->send(500, "text/plain", "Could not save inverter settings.");
      return;
+   }
+   if (newOwner) {
+     if (iKeuze < inverterCount) energyRetireSlot(iKeuze);
+     Inv_Data[iKeuze] = inverterdata{};
+     inverterLastPollSuccess[iKeuze] = 0;
+     t_saved[iKeuze] = 0;
+     polled[iKeuze] = false;
+     desiredThrottle[iKeuze] = -1;
+     Preferences stored;
+     if (stored.begin(POWER_LIMIT_NAMESPACE, true)) {
+       desiredThrottle[iKeuze] = stored.getInt(candidate.invSerial, -1);
+       stored.end();
+     }
    }
    Inv_Prop[iKeuze] = candidate;
    // A different model, serial or input selection needs a fresh energy baseline.
@@ -107,12 +126,20 @@ void handleInverterdel(AsyncWebServerRequest *request)
    String path = "/Inv_Prop" + String(iKeuze) + ".str";
    const int last = inverterCount - 1;
    const String source = "/Inv_Prop" + String(last) + ".str";
-   if (!recoverFile(path) || !(last == iKeuze ? SPIFFS.remove(path) : activateFile(path, source))) {
+   if (!energyBindHistory() || !detachSlotLimit(iKeuze, Inv_Prop[iKeuze].invSerial) ||
+       (last != iKeuze && !detachSlotLimit(last, Inv_Prop[last].invSerial)) ||
+       !recoverFile(path) || !(last == iKeuze ? SPIFFS.remove(path) : activateFile(path, source))) {
      request->send(500, "text/plain", "Could not complete inverter deletion.");
      return;
    }
+   energyRetireSlot(iKeuze);
    if (last != iKeuze) structCopy(iKeuze, last);
    Inv_Prop[last] = inverters{};
+   Inv_Data[last] = inverterdata{};
+   t_saved[last] = 0;
+   polled[last] = false;
+   desiredThrottle[last] = -1;
+   inverterLastPollSuccess[last] = 0;
    --inverterCount;
 
     if (inverterCount > 0) {
@@ -275,6 +302,8 @@ void structCopy(int a, int b) {
    Inv_Prop[a] = Inv_Prop[b];
    Inv_Data[a] = Inv_Data[b];
    polled[a] = polled[b];
+   t_saved[a] = t_saved[b];
+   memcpy(en_saved[a], en_saved[b], sizeof(en_saved[a]));
    desiredThrottle[a] = desiredThrottle[b];
    inverterLastPollSuccess[a] = inverterLastPollSuccess[b];
    energyMoveInverterState(a, b);

@@ -18,3 +18,24 @@ inline bool savePowerLimit(int inverter, int value) {
   limits.end();
   return saved;
 }
+
+// Preserve the saved target across a slot move without copying a transient
+// Home Assistant target from RAM. Both old and new orders can use this key.
+inline bool detachSlotLimit(int slot, const char *serial) {
+  Preferences limits;
+  if (!limits.begin(POWER_LIMIT_NAMESPACE, false)) return false;
+  char key[16];
+  snprintf(key, sizeof(key), "maxPwr%d", slot);
+  bool ok = true;
+  if (limits.isKey(key)) {
+    int value = limits.getInt(key, -2);
+    ok = value != -2 && (!serial || (limits.putInt(serial, value) == 4 &&
+         limits.getInt(serial, -2) == value)) && limits.remove(key);
+  }
+  limits.end();
+  return ok;
+}
+
+inline int loadSlotLimit(Preferences &limits, const char *key, const char *serial) {
+  return limits.isKey(key) ? limits.getInt(key, -1) : limits.getInt(serial, -1);
+}

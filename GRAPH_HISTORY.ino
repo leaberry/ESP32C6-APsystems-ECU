@@ -36,7 +36,7 @@ static File graphOpenRead(const String &path) {
 static uint32_t graphIdentity() {
   uint32_t crc = graphHistory::crcUpdate(UINT32_MAX, &inverterCount, sizeof(inverterCount));
   for (uint8_t i = 0; i < inverterCount; ++i)
-    crc = graphHistory::crcUpdate(crc, Inv_Prop[i].invID, strlen(Inv_Prop[i].invID));
+    crc = graphHistory::crcUpdate(crc, Inv_Prop[i].invSerial, 12);
   return ~crc;
 }
 

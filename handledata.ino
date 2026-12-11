@@ -72,6 +72,8 @@ void handleDataRequests(AsyncWebServerRequest *request)
     JsonDocument root; //(160);
     //JsonObject root = doc.to<JsonObject>();
     root["cnt"] = inverterCount;
+    root["retired_wh"] = energyRetiredWh();
+    root["retired_today_wh"] = retiredToday;
     root["fleet_name"] = fleetName;
     root["rm"] = remote;
     root["st"] = zigbeeUp;

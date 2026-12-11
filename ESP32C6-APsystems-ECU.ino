@@ -42,13 +42,14 @@ void setup() {
   //int pollintervall = 300/inverterCount;
   // takes care for the return to the last webpage after reboot
   //read_eeprom(); // put the value of diagNose back
+  inverterCount = readInverterfiles();
   preferences.begin(POWER_LIMIT_NAMESPACE, false); //open preferences for r/w
   //DebugPrint("apFlag = " + String(apFlag) );
 
    for(int z=0; z < 9; z++)
    {
     String key = "maxPwr" + String(z);
-    desiredThrottle[z] = preferences.getInt(key.c_str(), -1);
+    desiredThrottle[z] = loadSlotLimit(preferences, key.c_str(), Inv_Prop[z].invSerial);
     Serial.print("preferences key " + key);
     Serial.println(" = " + String(desiredThrottle[z], 0));
    }
@@ -61,8 +62,7 @@ void setup() {
   antennaBegin(); // Apply RF switch selection before either radio starts.
   start_wifi(); // start wifi and server
 
-// we set inverterCount to the number of inverterfiles we find
-  inverterCount = readInverterfiles();
+
   Serial.println("\ninverterCount = " + String(inverterCount));
   pollSchedulerBegin();
   printInverters(); // show all the inverter files

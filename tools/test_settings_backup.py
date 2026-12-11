@@ -181,6 +181,7 @@ struct {template<class... T>void on(T...){}} server;
 '''
 harness+=function((root/"SPIFFS_RW.ino").read_text(),"bool leesStruct(")
 harness+=function((root/"AAA_INVERTERS.ino").read_text(),"int conflictingInverter(")
+harness+="bool energyBindHistory(){return true;}\n"
 harness+=source
 # Exercise the production startup load block.
 boot=(root/'ESP32C6-APsystems-ECU.ino').read_text()
@@ -267,6 +268,11 @@ int main(){
        files.at("/wificonfig.json")=="{\"password\":\"pass\"}");
  }
  files.clear(); mutations=0;
+ assert(savePowerLimit(1,225));
+ assert(detachSlotLimit(1,"222222222222"));
+ Preferences moved;assert(moved.begin(POWER_LIMIT_NAMESPACE,true));
+ assert(loadSlotLimit(moved,"maxPwr0","222222222222")==225);
+ assert(loadSlotLimit(moved,"maxPwr1","333333333333")==-1);
  // QT2 survives backup/restore with all four physical inputs.
  init();sample["payload"]["inverters"][0]["type"]=3;
  for(int i=0;i<4;++i)sample["payload"]["inverters"][0]["panels"][i]=true;

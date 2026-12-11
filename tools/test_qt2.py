@@ -88,6 +88,7 @@ struct MqttStub {
   void publish(const char *,const char *json,bool) {std::cout<<"JSON "<<Mqtt_Format<<" "<<json<<'\n';}
 } MQTT_Client;
 bool mqttConnect() {return true;}
+uint64_t energyRetiredWh(){return 0;}
 uint64_t energyLifetimeWhFor(int) {return 1234;}
 const size_t SUNSPEC_REG_COUNT=124;
 '''

@@ -88,7 +88,7 @@ static bool fleetActive=false;
 bool pollingRoundInProgress(){return fleetActive;}
 static uint8_t inverterCount=2;
 static uint32_t pollIntervalSeconds=60;
-struct {char invID[13];} Inv_Prop[9]={{"123456789012"},{"123456789013"}};
+struct {char invSerial[13];} Inv_Prop[9]={{"123456789012"},{"123456789013"}};
 struct {float pw_total;} Inv_Data[9];
 bool isfinite(float p){return __builtin_isfinite(p);}
 long lroundf(float p){return (long)(p+0.5f);}
@@ -169,7 +169,7 @@ extern "C" int testGraphHistory() {
   // CRC rejects corruption; changing identity cannot mix inverter slots.
   int index=SPIFFS.find(graphPath(20000));entries[index].data[sizeof(Header)]^=1;
   f=SPIFFS.open(graphPath(20000),"r");CHECK(!graphValidate(f,h));f.close();
-  Inv_Prop[0].invID[0]='9';graphLoop();CHECK(graphRamHeader.identity==graphIdentity()&&!graphRam[0].weight);
+  Inv_Prop[0].invSerial[0]='9';graphLoop();CHECK(graphRamHeader.identity==graphIdentity()&&!graphRam[0].weight);
   // A full month remains bounded, with no per-poll filesystem writes.
   graphPending=0;graphLoop();CHECK(!graphEnabled&&!graphRam&&graphDiskBytes()==0);
   graphPending=1;graphLoop();

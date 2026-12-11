@@ -148,7 +148,7 @@ bool settingsBuildBackup(JsonDocument &doc) {
     item["type"]=inv.invType; item["mqttIdx"]=inv.invIdx; item["calibration"]=inv.calib;
     item["transportMode"]=apsStoredTransportMode(inv.transportMode,inv.transportTag);
     String key="maxPwr"+String(i);
-    item["powerLimit"]=haveLimits?limits.getInt(key.c_str(),-1):-1;
+    item["powerLimit"]=haveLimits?loadSlotLimit(limits,key.c_str(),inv.invSerial):-1;
     JsonArray panels=item["panels"].to<JsonArray>();
     for(int j=0;j<4;++j) panels.add(inv.conPanels[j]);
   }
@@ -355,7 +355,7 @@ void settingsReceive(AsyncWebServerRequest *request,bool apply) {
     p.remove("antenna");settingsAntennaDocument(p["antenna"].to<JsonObject>(),antenna);
   }
   settingsSeal(doc);
-  good=good && settingsValidate(doc) && settingsStageRestore(doc);
+  good=good && settingsValidate(doc) && energyBindHistory() && settingsStageRestore(doc);
   if(!good) {
     portENTER_CRITICAL(&settingsStageMux);settingsStageBusy=false;portEXIT_CRITICAL(&settingsStageMux);
     request->send(500,"text/plain","Could not stage the restore. Current settings remain active; check storage and retry.");return;

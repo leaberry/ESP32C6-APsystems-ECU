@@ -73,6 +73,7 @@ static bool ssValuesForUnit(uint8_t unit, SunSpecValues &v) {
   v.firmware = VERSION;
   v.temperature = NAN;
   if (unit == 1) {
+    v.energyWh = energyRetiredWh();
     float volts = 0, hz = 0, temp = -1000, dcVolts = 0;
     int online = 0, dcVoltageSamples = 0;
     for (int i = 0; i < inverterCount; ++i) {

@@ -18,12 +18,14 @@ code = r'''
 #include <string>
 using namespace std;
 using String = string;
+string to_string(const char* s){return s;}
 string to_string() {return "";}
 #define String(x) to_string(x)
 #define YC600_MAX_NUMBER_OF_INVERTERS 9
 #define F(s) s
 #define FILE_APPEND "a"
 uint32_t ticks=1; uint32_t millis(){return ticks;}
+struct Device {char invSerial[13];} Inv_Prop[9]={{"111111111111"},{"222222222222"}};
 bool timeRetrieved = true;
 int inverterCount = 2, day = 10;
 time_t ecuNow() {return 0;}
@@ -71,7 +73,9 @@ struct {
         disk.erase(a);
         return true;
     }
-} SPIFFS;
+ } SPIFFS;
+bool recoverFile(string){return true;}
+bool activateFile(string path,string temp){disk[path]=disk[temp];disk.erase(temp);return true;}
 '''
 code += source[:source.index("void energyRecordTelemetry")]
 code += source[source.index("uint64_t energyLifetimeWhFor"):source.index("void energySendHourlyJson")]
@@ -112,6 +116,19 @@ int main() {
     invalid.dateKey=20260229;
     invalid.crc=energyCrc32((uint8_t*)&invalid,offsetof(EnergyDayRecord,crc));
     assert(!energyValidRecord(invalid));
+    disk=original; day=11; energyHistoryBegin();
+    energyRetireSlot(0);
+    energyMoveInverterState(0,1);
+    swap(Inv_Prop[0],Inv_Prop[1]); inverterCount=1;
+    assert(energyLifetimeWhFor(0)==250 && energyRetiredWh()==100);
+    energyHistoryBegin();
+    assert(energyLifetimeWhFor(0)==250 && energyRetiredWh()==100);
+    inverterCount=2; swap(Inv_Prop[0],Inv_Prop[1]);
+    LegacyEnergyDay old={0x41505345UL,20261210,{100,250},0};
+    old.crc=energyCrc32((uint8_t*)&old,offsetof(LegacyEnergyDay,crc));
+    disk[ENERGY_HISTORY_FILE]=string((char*)&old,sizeof(old));
+    energyHistoryBegin();
+    assert(energyBindHistory() && disk.at(ENERGY_HISTORY_FILE)==good);
     disk=original; day=11; energyHistoryBegin();
     day=10; energyHistoryLoop(); energyRecordDelta(0,20);
     day=11; energyHistoryLoop(); day=12; energyHistoryLoop();

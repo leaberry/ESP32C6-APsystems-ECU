@@ -11,12 +11,14 @@ static const char ENERGY_HISTORY_FILE[] = "/energy-days.bin";
 static const char ENERGY_TODAY_CHECKPOINT_FILE[] = "/energy-today.bin";
 static const char ENERGY_HISTORY_RESTORE_FILE[] = "/energy-restore.tmp";
 static const char ENERGY_HISTORY_PREVIOUS_FILE[] = "/energy-days.previous";
-static const uint32_t ENERGY_RECORD_MAGIC = 0x41505345UL; // "APSE"
+static const uint32_t ENERGY_RECORD_MAGIC = 0x32535041UL; // "APS2"
 
 struct __attribute__((packed)) EnergyDayRecord {
   uint32_t magic;
   uint32_t dateKey; // YYYYMMDD
   uint32_t wh[YC600_MAX_NUMBER_OF_INVERTERS];
+  uint32_t retired;
+  char serial[9][12];
   uint32_t crc;
 };
 
@@ -113,19 +115,126 @@ static bool energyValidRecord(const EnergyDayRecord &record) {
                                    offsetof(EnergyDayRecord, crc));
 }
 
+
+// v1 records have only slot positions. Bind them to the current order before
+// any edit can reuse a slot. New records carry their own serial mapping.
+struct __attribute__((packed)) LegacyEnergyDay {
+  uint32_t magic, dateKey, wh[9], crc;
+};
+static uint64_t retiredLifetime = 0;
+static uint32_t retiredToday = 0;
+
+static void energyStamp(EnergyDayRecord &row) {
+  memset(row.serial, 0, sizeof(row.serial));
+  for (int i = 0; i < inverterCount; ++i) memcpy(row.serial[i], Inv_Prop[i].invSerial, 12);
+  row.magic = ENERGY_RECORD_MAGIC;
+  row.crc = energyCrc32((const uint8_t *)&row, offsetof(EnergyDayRecord, crc));
+}
+
+static void energyMap(EnergyDayRecord &row) {
+  uint32_t mapped[9] = {};
+  for (int i = 0; i < 9; ++i) {
+    int slot = 0;
+    while (slot < inverterCount && memcmp(row.serial[i], Inv_Prop[slot].invSerial, 12)) ++slot;
+    if (slot < inverterCount) mapped[slot] += row.wh[i];
+    else row.retired += row.wh[i];
+  }
+  memcpy(row.wh, mapped, sizeof(mapped));
+}
+
+// Return the on-disk size so the caller can distinguish short reads from EOF.
+static size_t energyRead(File &file, EnergyDayRecord &row) {
+  LegacyEnergyDay prefix;
+  if (file.read((uint8_t *)&prefix, sizeof(prefix)) != sizeof(prefix)) return 0;
+  if (prefix.magic == 0x41505345UL) {
+    if (prefix.crc != energyCrc32((const uint8_t *)&prefix, offsetof(LegacyEnergyDay, crc))) return 0;
+    row = {};
+    row.dateKey = prefix.dateKey;
+    memcpy(row.wh, prefix.wh, sizeof(prefix.wh));
+    energyStamp(row);
+    return sizeof(prefix);
+  }
+  memcpy(&row, &prefix, sizeof(prefix));
+  const size_t remaining = sizeof(row) - sizeof(prefix);
+  return file.read((uint8_t *)&row + sizeof(prefix), remaining) == remaining ? sizeof(row) : 0;
+}
+
+static void energyAccumulate(EnergyDayRecord row) {
+  energyMap(row);
+  retiredLifetime += row.retired;
+  for (int i = 0; i < inverterCount; ++i) energyPersistedWh[i] += row.wh[i];
+}
+
+uint64_t energyRetiredWh() {
+  uint64_t total = retiredLifetime + retiredToday;
+  for (int i = 0; i < energyPendingCount; ++i) {
+    EnergyDayRecord row = energyPending[i];
+    energyMap(row);
+    total += row.retired;
+  }
+  return total;
+}
+
+void energyRetireSlot(int slot) {
+  retiredToday += energyTodayWh[slot];
+  retiredLifetime += energyPersistedWh[slot];
+  energyResetInverterState(slot);
+}
+
 static bool energyScan(const char *path, size_t &validBytes, uint32_t &last) {
   File input = SPIFFS.open(path, "r");
   validBytes = last = 0;
   if (!input) return false;
   const size_t size = input.size();
-  EnergyDayRecord row;
-  while (size - validBytes >= sizeof(row)) {
-    if (input.read((uint8_t *)&row, sizeof(row)) != sizeof(row) ||
-        !energyValidRecord(row) || row.dateKey <= last) return false;
-    validBytes += sizeof(row);
+  EnergyDayRecord row = {};
+  while (size - validBytes >= sizeof(LegacyEnergyDay)) {
+    row.magic = 0;
+    size_t bytes = energyRead(input, row);
+    if (!bytes && row.magic == ENERGY_RECORD_MAGIC && size - validBytes < sizeof(row)) break;
+    if (!bytes || !energyValidRecord(row) || row.dateKey <= last) return false;
+    validBytes += bytes;
     last = row.dateKey;
   }
   return true;
+}
+
+static bool energyBindFile(const char *path) {
+  if (!recoverFile(path)) return false;
+  if (!SPIFFS.exists(path)) return true;
+  File file = SPIFFS.open(path, "r");
+  if (!file) return false;
+  const size_t size = file.size();
+  size_t pos = 0, count = 0;
+  bool legacy = false;
+  EnergyDayRecord row;
+  while (pos < size) {
+    size_t n = energyRead(file, row);
+    if (!n || !energyValidRecord(row)) return false;
+    legacy |= n != sizeof(row);
+    pos += n;
+    ++count;
+  }
+  if (!legacy) return true;
+  file.close();
+  file = SPIFFS.open(path, "r");
+  const String staged = String(path) + ".new";
+  File out = SPIFFS.open(staged.c_str(), "w");
+  if (!file || !out) return false;
+  for (size_t i = 0; i < count; ++i) {
+    if (!energyRead(file, row) || !energyValidRecord(row) ||
+        out.write((const uint8_t *)&row, sizeof(row)) != sizeof(row)) return false;
+  }
+  out.close();
+  file.close();
+  size_t bytes;
+  uint32_t last;
+  return energyScan(staged.c_str(), bytes, last) && bytes == count * sizeof(row) &&
+         activateFile(path, staged);
+}
+
+bool energyBindHistory() {
+  return energyJournalReady && energyBindFile(ENERGY_HISTORY_FILE) &&
+         energyBindFile(ENERGY_TODAY_CHECKPOINT_FILE);
 }
 
 // Repair only an incomplete tail. Never discard a full record on a read
@@ -137,16 +246,19 @@ static bool energyRepairTail(size_t prefix) {
   File output = SPIFFS.open(temp, "w");
   if (!input || !output) return false;
   EnergyDayRecord row;
-  for (size_t pos = 0; pos < prefix; pos += sizeof(row)) {
-    if (input.read((uint8_t *)&row, sizeof(row)) != sizeof(row) ||
-        !energyValidRecord(row) || output.write((uint8_t *)&row, sizeof(row)) != sizeof(row))
-      return false;
+  size_t expected = 0;
+  for (size_t pos = 0; pos < prefix;) {
+    size_t bytes = energyRead(input, row);
+    if (!bytes || !energyValidRecord(row) ||
+        output.write((uint8_t *)&row, sizeof(row)) != sizeof(row)) return false;
+    pos += bytes;
+    expected += sizeof(row);
   }
   input.close();
   output.close();
   size_t verified;
   uint32_t last;
-  if (!energyScan(temp, verified, last) || verified != prefix) return false;
+  if (!energyScan(temp, verified, last) || verified != expected) return false;
   if (SPIFFS.exists(damaged) && !SPIFFS.remove(damaged)) return false;
   if (!SPIFFS.rename(ENERGY_HISTORY_FILE, damaged)) return false;
   if (SPIFFS.rename(temp, ENERGY_HISTORY_FILE)) return true;
@@ -200,11 +312,12 @@ static void energyLoadCheckpoint() {
   File checkpoint = SPIFFS.open(ENERGY_TODAY_CHECKPOINT_FILE, "r");
   if (!checkpoint) return;
   EnergyDayRecord record = {};
-  bool valid = checkpoint.read((uint8_t *)&record, sizeof(record)) ==
-      sizeof(record) && energyValidRecord(record);
+  bool valid = energyRead(checkpoint, record) && energyValidRecord(record);
   checkpoint.close();
   if (valid && record.dateKey == energyDateKey &&
       record.dateKey != energyLastPersistedDateKey) {
+    energyMap(record);
+    retiredToday += record.retired;
     // Any RAM accumulated while waiting for a valid network clock is newer
     // than the saved shutdown snapshot and is added to it.
     for (uint8_t i = 0; i < YC600_MAX_NUMBER_OF_INVERTERS; ++i)
@@ -214,8 +327,7 @@ static void energyLoadCheckpoint() {
   } else if (valid && record.dateKey < energyDateKey &&
              record.dateKey > energyLastPersistedDateKey &&
              energyAppendRecord(record)) {
-    for (uint8_t i = 0; i < YC600_MAX_NUMBER_OF_INVERTERS; ++i)
-      energyPersistedWh[i] += record.wh[i];
+    energyAccumulate(record);
     energyLastPersistedDateKey = record.dateKey;
     consoleOut("energy history: finalized shutdown checkpoint " +
                String(record.dateKey));
@@ -230,7 +342,10 @@ static void energyLoadCheckpoint() {
 void energyHistoryBegin() {
   energyPendingCount = 0;
   energyRetryAt = 0;
-  energyJournalReady = energyRecoverJournal();
+  retiredToday = 0;
+  retiredLifetime = 0;
+  energyJournalReady = recoverFile(ENERGY_HISTORY_FILE) && recoverFile(ENERGY_TODAY_CHECKPOINT_FILE) &&
+                       energyRecoverJournal();
   if (!energyJournalReady) consoleOut(F("Journal recovery failed. Further appends paused."));
   memset(energyPersistedWh, 0, sizeof(energyPersistedWh));
   memset(energyTodayWh, 0, sizeof(energyTodayWh));
@@ -241,13 +356,12 @@ void energyHistoryBegin() {
   File history = SPIFFS.open(ENERGY_HISTORY_FILE, "r");
   if (history) {
     EnergyDayRecord record = {};
-    while (history.read((uint8_t *)&record, sizeof(record)) == sizeof(record)) {
+    while (energyRead(history, record)) {
       if (!energyValidRecord(record)) {
         consoleOut(F("energy history: ignoring invalid/truncated record"));
         break;
       }
-      for (uint8_t i = 0; i < YC600_MAX_NUMBER_OF_INVERTERS; ++i)
-        energyPersistedWh[i] += record.wh[i];
+      energyAccumulate(record);
       energyLastPersistedDateKey = record.dateKey;
     }
     history.close();
@@ -295,12 +409,11 @@ static void energyFlushPending() {
     return;
   }
   energyRetryAt = 0;
-  for (uint8_t i = 0; i < YC600_MAX_NUMBER_OF_INVERTERS; ++i)
-    energyPersistedWh[i] += record.wh[i];
+  energyAccumulate(record);
   energyLastPersistedDateKey = record.dateKey;
   File checkpoint = SPIFFS.open(ENERGY_TODAY_CHECKPOINT_FILE, "r");
   EnergyDayRecord saved;
-  if (checkpoint && checkpoint.read((uint8_t *)&saved, sizeof(saved)) == sizeof(saved) &&
+  if (checkpoint && energyRead(checkpoint, saved) &&
       energyValidRecord(saved) && saved.dateKey <= record.dateKey) {
     checkpoint.close();
     SPIFFS.remove(ENERGY_TODAY_CHECKPOINT_FILE);
@@ -316,7 +429,8 @@ bool energyFinalizeDay() {
   record.magic = ENERGY_RECORD_MAGIC;
   record.dateKey = energyDateKey;
   memcpy(record.wh, energyTodayWh, sizeof(record.wh));
-  record.crc = energyCrc32((const uint8_t *)&record, offsetof(EnergyDayRecord, crc));
+  record.retired = retiredToday;
+  energyStamp(record);
   energyFlushPending();
   return true;
 }
@@ -326,19 +440,19 @@ bool energySaveTodayCheckpoint(String &message) {
     message = F("The ECU clock is not valid yet, so today's record cannot be dated safely.");
     return false;
   }
-  bool hasEnergy = false;
+  bool hasEnergy = retiredToday > 0;
   EnergyDayRecord record = {};
   record.magic = ENERGY_RECORD_MAGIC;
   record.dateKey = energyDateKey;
   memcpy(record.wh, energyTodayWh, sizeof(record.wh));
+  record.retired = retiredToday;
+  energyStamp(record);
   for (uint8_t i = 0; i < YC600_MAX_NUMBER_OF_INVERTERS; ++i)
     hasEnergy = hasEnergy || record.wh[i] > 0;
   if (!hasEnergy) {
     message = F("There is no current-day production to save.");
     return false;
   }
-  record.crc = energyCrc32((const uint8_t *)&record,
-                           offsetof(EnergyDayRecord, crc));
   File checkpoint = SPIFFS.open(ENERGY_TODAY_CHECKPOINT_FILE, "w");
   if (!checkpoint) {
     message = F("The current-day checkpoint file could not be opened.");
@@ -352,7 +466,7 @@ bool energySaveTodayCheckpoint(String &message) {
     message = F("The current-day checkpoint could not be written completely.");
     return false;
   }
-  uint64_t total = 0;
+  uint64_t total = record.retired;
   for (uint8_t i = 0; i < inverterCount; ++i) total += record.wh[i];
   consoleOut("energy history: saved current-day checkpoint " +
              String(record.dateKey) + " total_wh=" + String((uint32_t)total));
@@ -373,11 +487,12 @@ void energyHistoryLoop() {
     return;
   }
   if (today != energyDateKey) {
-    bool hasEnergy = false;
+    bool hasEnergy = retiredToday > 0;
     for (uint8_t i = 0; i < YC600_MAX_NUMBER_OF_INVERTERS; ++i)
       hasEnergy = hasEnergy || energyTodayWh[i] > 0;
     // Keep the next day's samples separate during a storage outage.
     if (hasEnergy && !energyFinalizeDay()) return;
+    retiredToday = 0;
     memset(energyTodayWh, 0, sizeof(energyTodayWh));
     memset(energyHourlyWh, 0, sizeof(energyHourlyWh));
     memset(energyFractionWh, 0, sizeof(energyFractionWh));
@@ -490,7 +605,11 @@ uint64_t energyLifetimeWhFor(uint8_t which) {
   // If persistence succeeds immediately before a rollover, avoid counting the
   // still-resident RAM value a second time.
   uint64_t pending = 0;
-  for (uint8_t i = 0; i < energyPendingCount; ++i) pending += energyPending[i].wh[which];
+  for (uint8_t i = 0; i < energyPendingCount; ++i) {
+    EnergyDayRecord row = energyPending[i];
+    energyMap(row);
+    pending += row.wh[which];
+  }
   return energyPersistedWh[which] + pending +
       (energyDateKey && energyLastPersistedDateKey == energyDateKey ? 0 : energyTodayWh[which]);
 }
@@ -517,6 +636,7 @@ void energySendHourlyJson(AsyncWebServerRequest *request, int inverter) {
   response->print(F(",\"today_wh\":"));
   uint64_t todayTotal = 0;
   if (inverter < 0) {
+    todayTotal = retiredToday;
     for (uint8_t i = 0; i < inverterCount; ++i) todayTotal += energyTodayWhFor(i);
   } else {
     todayTotal = energyTodayWhFor(inverter);
@@ -549,18 +669,21 @@ void energySendDailyHistoryJson(AsyncWebServerRequest *request, uint16_t limit) 
   File history = SPIFFS.open(ENERGY_HISTORY_FILE, "r");
   bool first = true;
   if (history) {
-    size_t recordCount = history.size() / sizeof(EnergyDayRecord);
-    size_t firstRecord = recordCount > limit ? recordCount - limit : 0;
-    history.seek(firstRecord * sizeof(EnergyDayRecord), SeekSet);
+    size_t recordCount = 0;
+    EnergyDayRecord probe;
+    while (energyRead(history, probe)) ++recordCount;
+    history.seek(0, SeekSet);
+    while (recordCount > limit && energyRead(history, probe)) --recordCount;
     EnergyDayRecord record = {};
-    while (history.read((uint8_t *)&record, sizeof(record)) == sizeof(record)) {
+    while (energyRead(history, record)) {
       if (!energyValidRecord(record)) break;
+      energyMap(record);
       if (!first) response->print(',');
       first = false;
       response->print(F("{\"date\":"));
       response->print(record.dateKey);
       response->print(F(",\"wh\":["));
-      uint64_t total = 0;
+      uint64_t total = record.retired;
       for (uint8_t i = 0; i < inverterCount; ++i) {
         if (i) response->print(',');
         response->print(record.wh[i]);
@@ -576,7 +699,7 @@ void energySendDailyHistoryJson(AsyncWebServerRequest *request, uint16_t limit) 
   response->print(F("],\"today\":{\"date\":"));
   response->print(energyDateKey);
   response->print(F(",\"wh\":["));
-  uint64_t todayTotal = 0;
+  uint64_t todayTotal = retiredToday;
   for (uint8_t i = 0; i < inverterCount; ++i) {
     if (i) response->print(',');
     uint32_t wh = energyTodayWhFor(i);
@@ -601,7 +724,7 @@ void energySendHistoryCsv(AsyncWebServerRequest *request) {
         while (written < maxLength) {
           if (pending.isEmpty()) {
             if (stage == 0) {
-              pending = F("date,total_wh");
+              pending = F("date,total_wh,retired_wh");
               for (uint8_t i = 0; i < count; ++i) {
                 pending += F(",inverter_"); pending += String(i + 1);
                 pending += F("_wh");
@@ -610,12 +733,14 @@ void energySendHistoryCsv(AsyncWebServerRequest *request) {
               stage = 1;
             } else if (stage == 1) {
               EnergyDayRecord record = {};
-              if (history && history.read((uint8_t *)&record, sizeof(record)) == sizeof(record) &&
+              if (history && energyRead(history, record) &&
                   energyValidRecord(record)) {
-                uint64_t total = 0;
+                energyMap(record);
+                uint64_t total = record.retired;
                 for (uint8_t i = 0; i < count; ++i) total += record.wh[i];
                 pending = String(record.dateKey) + ',' +
                     String((uint32_t)(total > UINT32_MAX ? UINT32_MAX : total));
+                pending += ',' + String(record.retired);
                 for (uint8_t i = 0; i < count; ++i)
                   pending += ',' + String(record.wh[i]);
                 pending += '\n';
@@ -625,10 +750,11 @@ void energySendHistoryCsv(AsyncWebServerRequest *request) {
                 continue;
               }
             } else if (stage == 2) {
-              uint64_t total = 0;
+              uint64_t total = retiredToday;
               for (uint8_t i = 0; i < count; ++i) total += energyTodayWhFor(i);
               pending = String(energyDateKey) + ',' +
                   String((uint32_t)(total > UINT32_MAX ? UINT32_MAX : total));
+              pending += ',' + String(retiredToday);
               for (uint8_t i = 0; i < count; ++i)
                 pending += ',' + String(energyTodayWhFor(i));
               pending += '\n';
@@ -699,21 +825,16 @@ static bool energyValidateRestoreFile(String &error) {
     error = F("The uploaded backup could not be opened.");
     return false;
   }
-  if (candidate.size() % sizeof(EnergyDayRecord) != 0) {
-    candidate.close();
-    error = F("The backup is truncated or uses an incompatible record size.");
-    return false;
-  }
-  EnergyDayRecord record = {};
-  const size_t count = candidate.size() / sizeof(record);
+  size_t remaining = candidate.size();
   uint32_t last = 0;
-  for (size_t index = 0; index < count; ++index) {
-    if (candidate.read((uint8_t *)&record, sizeof(record)) != sizeof(record) ||
-        !energyValidRecord(record) || record.dateKey <= last) {
-      candidate.close();
-      error = "Backup record " + String(index + 1) + F(" is unreadable, invalid or out of date order.");
+  EnergyDayRecord record;
+  while (remaining) {
+    size_t n = energyRead(candidate, record);
+    if (!n || n > remaining || !energyValidRecord(record) || record.dateKey <= last) {
+      error = F("Unreadable, invalid or out-of-order history record.");
       return false;
     }
+    remaining -= n;
     last = record.dateKey;
   }
   candidate.close();

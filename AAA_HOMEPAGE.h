@@ -94,7 +94,7 @@ return `<article class="card">
 </div>
 </article>`}
 async function refresh(){try{let g=await fetch('/api/data?General=1',{cache:'no-store'}).then(r=>r.json()),items=await Promise.all(Array.from({length:g.cnt},(_,i)=>fetch('/api/data?Power=1&inv='+i,{cache:'no-store'}).then(r=>r.json()).then(n=>({...n,index:i}))));
-let watts=items.reduce((s,n)=>s+Number(n.power_total||0),0),today=items.reduce((s,n)=>s+Number(n.today_wh||0),0),life=items.reduce((s,n)=>s+Number(n.lifetime_wh||0),0);
+let watts=items.reduce((s,n)=>s+Number(n.power_total||0),0),today=Number(g.retired_today_wh||0)+items.reduce((s,n)=>s+Number(n.today_wh||0),0),life=Number(g.retired_wh||0)+items.reduce((s,n)=>s+Number(n.lifetime_wh||0),0);
 q('#totalPower').textContent=fmt(watts)+' W';
 q('#todayEnergy').textContent=fmt(today/1000,3)+' kWh';
 q('#lifetimeEnergy').textContent=fmt(life/1000,3)+' kWh';
