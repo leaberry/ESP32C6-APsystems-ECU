@@ -113,6 +113,7 @@ int finalized=0;
 std::string String(float v) { return std::to_string(v); }
 void consoleOut(const std::string&) {}
 void energyLoadCheckpoint() {}
+void energyFlushPending() {}
 void energyResetDailyStats() {}
 bool energyFinalizeDay() { ++finalized; return true; }
 int ecuYear(time_t t) { tm v={}; gmtime_r(&t,&v); return v.tm_year+1900; }
