@@ -61,7 +61,7 @@ void delay(uint32_t n){now+=n;}void yield(){} uint32_t esp_random(){return 0;}
 void consoleOut(String){} void diagnosticsAppend(String){}
 String ECU_REVERSE(){return "000000000099";}
 int published[9]={},decodedCount[9]={};
-void energyRecordTelemetry(int i){++published[i];}void haTelemetry(int){}void mqttPoll(int){}
+void energyRecordTelemetry(int i){++published[i];}void sampleReceived(int){}void mqttPoll(int){}
 uint16_t pans[9]={0xA3D8,0xA3D8,0xA3D8,0xA3D8,0xCAFE},rawCurrentPan=0xA3D8;
 bool apsRadioLoadPeer(const char* s,uint16_t* p,uint16_t*){
  for(int i=0;i<inverterCount;++i)if(!strcmp(s,Inv_Prop[i].invSerial)){*p=pans[i];return true;}return false;

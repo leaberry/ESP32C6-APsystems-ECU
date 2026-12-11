@@ -13,7 +13,7 @@ void pollPublishTelemetry(int which) {
   polled[which] = true;
   if (timeRetrieved) inverterLastPollSuccess[which] = ecuNow();
   energyRecordTelemetry(which);
-  haTelemetry(which);
+  sampleReceived(which);
   yield();
   mqttPoll(which);
   yield();

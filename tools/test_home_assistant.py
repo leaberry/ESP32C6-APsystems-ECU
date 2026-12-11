@@ -139,7 +139,7 @@ int main(){
  assert(c["panel4_power_w"].size()==1&&c["panel4_power_w"]["p"]=="sensor");
  assert(measureJson(discovery)<16384);auto id=c["energy_kwh"]["uniq_id"].as<std::string>();
  std::swap(Inv_Prop[0],Inv_Prop[1]);haDiscoveryDocument(discovery,1);assert(discovery["cmps"]["energy_kwh"]["uniq_id"]==id);std::swap(Inv_Prop[0],Inv_Prop[1]);
- haTelemetry(0);command("{\"value\":100,\"session\":\"old\"}");assert(haControl<0);
+ sampleReceived(0);command("{\"value\":100,\"session\":\"old\"}");assert(haControl<0);
  auto valid=std::string("{\"value\":100,\"session\":\"")+haSession+"\"}";
  command(valid);assert(haControl==0);haConnectedBroker=haBrokerKey();haLoop();assert(commands==1&&desiredThrottle[0]==100&&haControlStatus[0]=="applied");
  applySuccess=false;command(valid);haLoop();assert(commands==2&&desiredThrottle[0]==-1);
@@ -154,7 +154,7 @@ int main(){
  assert(discovery["cmps"]["power_limit"].size()==1);
  assert(discovery["cmps"]["ac_voltage_v"]["name"]=="AC reading 1 (unverified)");
  assert(discovery["cmps"]["qt2_ac_reading_3_v"]["unit_of_meas"]=="V");
- haTelemetry(0);haStateDocument(state,0);
+ sampleReceived(0);haStateDocument(state,0);
  assert(state["ac_voltage_reference"]=="unverified"&&!state["control_available"].as<bool>());
  command(valid);assert(haControl<0&&commands==2);
  Inv_Prop[0].invType=0;haDiscoveryDocument(discovery,0);
@@ -164,7 +164,7 @@ int main(){
  assert(haControl<0&&commands==2);Inv_Prop[0].invType=0;
 
  // Validate HA command boundaries, JSON types, busy/unavailable rejection and routing.
- haTelemetry(0);applySuccess=true;
+ sampleReceived(0);applySuccess=true;
  auto body=[&](const std::string &value){return std::string("{\"value\":")+value+",\"session\":\""+haSession+"\"}";};
  for(const char *value:{"19","501","100.5","\"100\"","null","true"}){command(body(value));assert(haControl<0);}
  actionFlag=24;command(body("100"));assert(haControl<0&&actionFlag==24);actionFlag=0;
@@ -173,7 +173,7 @@ int main(){
  for(int watts:{20,237,500}){command(body(std::to_string(watts)));assert(haControl==0);haLoop();assert(desiredThrottle[0]==watts&&haControlStatus[0]=="applied");haStateDocument(state,0);assert(state["limit_w"].as<int>()==watts);}
 
  // Serial-addressed HA commands must reach the matching inverter only.
- inverterCount=2;haTelemetry(1);desiredThrottle[0]=500;
+ inverterCount=2;sampleReceived(1);desiredThrottle[0]=500;
  String secondTopic=haBase+"/inverter/"+Inv_Prop[1].invSerial+"/limit/set";
  auto secondBody=body("237");haReceive(secondTopic.data(),(uint8_t*)secondBody.data(),secondBody.size());
  assert(haControl==1);haLoop();assert(lastCommandInverter==1&&desiredThrottle[1]==237&&desiredThrottle[0]==500);
@@ -184,7 +184,7 @@ int main(){
  // A queued command may wait behind another action: never run it in a new session.
  command(body("100"));assert(haControl==0);haClient.disconnect();haNextConnect=0;haLoop();
  assert(haControl<0&&commands==appliedCommands&&haControlStatus[0]=="failed: MQTT session changed");
- drain();haTelemetry(0);
+ drain();sampleReceived(0);
  command(body("100"));assert(haControl==0);night=true;haLoop();night=false;
  assert(haControl<0&&commands==appliedCommands);
  command(body("100"));assert(haControl==0);Inv_Prop[0].invSerial[11]='9';haLoop();Inv_Prop[0].invSerial[11]='1';

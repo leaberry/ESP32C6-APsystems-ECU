@@ -72,7 +72,7 @@ for signature in [
     'void PubSubClient::disconnect(',
 ]:
     harness += function(transport, signature)
-harness += production[production.index('struct HaPublishWriter'):production.index('bool haFresh')]
+harness += production[production.index('struct HaPublishWriter'):production.index('bool sampleFresh')]
 harness += r'''
 std::vector<uint8_t> frame(const String&topic,const String&payload){
  std::vector<uint8_t> result{0x31};size_t remaining=topic.size()+2+payload.size();

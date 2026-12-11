@@ -3,7 +3,7 @@
  *
  * Unit 1 is the aggregate installation. Units 2..10 expose inverter 0..8.
  * FC03 and FC04 are supported. The register chain is SunS, Common Model 1,
- * single-phase Inverter Model 101, and the standard end marker.
+ * Inverter Model 101 or 103, and the standard end marker.
  */
 
 static const uint16_t SUNSPEC_BASE = 40000;
@@ -67,32 +67,43 @@ struct SunSpecValues {
   const char *firmware;
 };
 
+static void ssMissingSample(SunSpecValues &v, bool night) {
+  v.online = false;
+  v.unknownAcCurrent = true;
+  v.watts = v.dcWatts = night ? 0 : NAN;
+  v.voltage = v.frequency = v.temperature = v.dcCurrent = v.dcVoltage = NAN;
+}
+
 static bool ssValuesForUnit(uint8_t unit, SunSpecValues &v) {
   memset(&v, 0, sizeof(v));
   v.serial = ECU_ID;
   v.firmware = VERSION;
   v.temperature = NAN;
+  const bool night = pollingNightModeActive();
   if (unit == 1) {
     v.energyWh = energyRetiredWh();
     float volts = 0, hz = 0, temp = -1000, dcVolts = 0;
     int online = 0, dcVoltageSamples = 0;
     for (int i = 0; i < inverterCount; ++i) {
+      v.energyWh += energyLifetimeWhFor(i);
+      if (night || !polled[i] || !sampleFresh(i)) continue;
       v.watts += Inv_Data[i].pw_total;
       if (Inv_Prop[i].invType == 3) v.unknownAcCurrent = true;
-      v.energyWh += energyLifetimeWhFor(i);
-      if (polled[i]) {
-        ++online;
-        volts += Inv_Data[i].acv;
-        hz += Inv_Data[i].freq;
-        if (Inv_Data[i].heath > temp) temp = Inv_Data[i].heath;
-      }
+      ++online;
+      volts += Inv_Data[i].acv;
+      hz += Inv_Data[i].freq;
+      if (Inv_Data[i].heath > temp) temp = Inv_Data[i].heath;
       for (int ch = 0; ch < 4; ++ch) if (Inv_Prop[i].conPanels[ch]) {
         v.dcCurrent += Inv_Data[i].dcc[ch];
         v.dcWatts += Inv_Data[i].power[ch];
         if (Inv_Data[i].dcv[ch] > 0) { dcVolts += Inv_Data[i].dcv[ch]; ++dcVoltageSamples; }
       }
     }
-    v.online = online > 0;
+    if (!online || online != inverterCount) {
+      ssMissingSample(v, night);
+      return true;
+    }
+    v.online = true;
     if (online) { v.voltage = volts / online; v.frequency = hz / online; v.temperature = temp; }
     if (v.unknownAcCurrent) v.voltage = NAN;
     if (dcVoltageSamples) v.dcVoltage = dcVolts / dcVoltageSamples;
@@ -110,7 +121,11 @@ static bool ssValuesForUnit(uint8_t unit, SunSpecValues &v) {
   if (v.threePhase) v.voltage = NAN; // QT2 voltage reference and phase order are unverified.
   v.frequency = Inv_Data[i].freq;
   v.temperature = Inv_Data[i].heath;
-  v.online = polled[i];
+  if (night || !polled[i] || !sampleFresh(i)) {
+    ssMissingSample(v, night);
+    return true;
+  }
+  v.online = true;
   int dcVoltageSamples = 0;
   for (int ch = 0; ch < 4; ++ch) if (Inv_Prop[i].conPanels[ch]) {
     v.dcCurrent += Inv_Data[i].dcc[ch];
@@ -155,8 +170,7 @@ static bool ssBuildBank(uint8_t unit, uint16_t *bank) {
   ssPut16(bank, p, 0x8000); ssPut16(bank, p, 0);      // VA
   ssPut16(bank, p, 0x8000); ssPut16(bank, p, 0);      // VAr
   ssPut16(bank, p, 0x8000); ssPut16(bank, p, 0);      // PF
-  // Persistent finalized days plus the current RAM-only day form a monotonic
-  // lifetime counter for SunSpec clients.
+  // Today's uncheckpointed production can be lost on restart.
   ssPut32(bank, p, v.energyWh > UINT32_MAX ? UINT32_MAX : (uint32_t)v.energyWh);
   ssPut16(bank, p, 0);                                // WH_SF
   ssPut16(bank, p, ssU16(v.dcCurrent, 10)); ssPut16(bank, p, (uint16_t)(int16_t)-1);
@@ -179,6 +193,33 @@ static void ssException(uint8_t slot, const uint8_t *req, uint8_t code) {
   sunspecClients[slot].write(response, sizeof(response));
 }
 
+// loop() builds from stable telemetry. Only the bank copy runs under the
+// reader lock, so socket I/O never holds up a poll or a roster edit.
+static std::mutex ssMutex;
+static uint16_t ssBanks[10][SUNSPEC_REG_COUNT];
+static bool ssPresent[10];
+
+void ssPublishSnapshot(bool force) {
+  static uint32_t last = 0;
+  const uint32_t now = millis();
+  if (!force && (!sunspecEnabled || (uint32_t)(now - last) < 250)) return;
+  last = now;
+  for (uint8_t unit = 1; unit <= 10; ++unit) {
+    uint16_t bank[SUNSPEC_REG_COUNT];
+    bool present = ssBuildBank(unit, bank);
+    std::lock_guard<std::mutex> lock(ssMutex);
+    ssPresent[unit-1] = present;
+    if (present) memcpy(ssBanks[unit-1], bank, sizeof(bank));
+  }
+}
+
+static bool ssReadSnapshot(uint8_t unit, uint16_t *bank) {
+  std::lock_guard<std::mutex> lock(ssMutex);
+  if (unit < 1 || unit > 10 || !ssPresent[unit-1]) return false;
+  memcpy(bank, ssBanks[unit-1], sizeof(ssBanks[0]));
+  return true;
+}
+
 static void ssHandleRequest(uint8_t slot, const uint8_t *req, size_t length) {
   if (length < 12 || req[2] || req[3]) return; // Modbus protocol ID must be zero
   uint8_t function = req[7];
@@ -196,7 +237,7 @@ static void ssHandleRequest(uint8_t slot, const uint8_t *req, size_t length) {
   if (index < 0 || index + count > SUNSPEC_REG_COUNT) { ssException(slot, req, 2); return; }
 
   uint16_t bank[SUNSPEC_REG_COUNT];
-  if (!ssBuildBank(req[6], bank)) { ssException(slot, req, 2); return; }
+  if (!ssReadSnapshot(req[6], bank)) { ssException(slot, req, 2); return; }
   uint8_t response[260];
   size_t total = 9 + count * 2;
   response[0]=req[0]; response[1]=req[1]; response[2]=0; response[3]=0;
@@ -278,5 +319,6 @@ static void sunspecTask(void *) {
 }
 
 void sunspecBegin() {
+  ssPublishSnapshot(true);
   xTaskCreate(sunspecTask, "sunspec", 4096, nullptr, 2, &sunspecTaskHandle);
 }

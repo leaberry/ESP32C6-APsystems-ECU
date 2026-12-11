@@ -76,7 +76,15 @@ char *readZB(char *out) {++reads;strlcpy(out,incoming.c_str(),1024);readCounter=
 void qt2CaptureObserve(int,const uint8_t *,size_t,uint16_t,uint16_t,int8_t,uint8_t) {}
 void energyRecordDelta(int,float n) {recorded+=n;++recordCalls;}
 bool sendZB(char *) {++transmissions;return true;}
-uint32_t millis(){return 0;}
+uint32_t tick=0;
+uint32_t millis(){return tick;}
+bool night=false;
+bool pollingNightModeActive(){return night;}
+unsigned long pollIntervalSeconds=30;
+using std::max;
+static uint32_t sampleAt[9]={};
+static bool hasSample[9]={};
+static char sampleSerial[9][13]={};
 void delay(int){}
 bool waitSerial2Available() {return false;}
 void empty_serial2() {}
@@ -120,6 +128,8 @@ for file, signatures in {
         harness += function(file, sig) + "\n"
 
 ss = (ROOT / "SUNSPEC_MODBUS.ino").read_text()
+samples=(ROOT/"HOME_ASSISTANT.ino").read_text()
+harness += samples[samples.index("bool sampleFresh("):samples.index("void haAvailability(")]
 harness += ss[ss.index("static void ssPut16("):ss.index("static void ssException(")]
 fixtures = json.loads((ROOT / "tools/fixtures/qt2.json").read_text())["captures"]
 # The original dump includes four trailing ZNP bytes outside the L2 frame.
@@ -223,6 +233,7 @@ int main() {
     for(int i=0;i<4;++i) {en_saved[0][i]=135917;Inv_Data[0].power[i]=500;}
     std::cout<<"MODEL "<<type<<'\n';
     for(Mqtt_Format=1;Mqtt_Format<=4;++Mqtt_Format) mqttPoll(0);
+    polled[0]=true;sampleReceived(0);
     uint16_t bank[SUNSPEC_REG_COUNT];assert(ssBuildBank(2,bank));
     assert(bank[70]==(type==3?103:101) && bank[71]==50 && bank[122]==0xFFFF);
     if(type==3) {
@@ -230,6 +241,24 @@ int main() {
       assert(bank[80]==0xFFFF && bank[81]==0xFFFF && bank[82]==0xFFFF);
       assert(ssBuildBank(1,bank));assert(bank[70]==101 && bank[72]==0xFFFF && bank[80]==0xFFFF);
     } else assert(bank[81]==0xFFFF && bank[82]==0xFFFF);
+  }
+  {
+    inverterCount=2;
+    uint16_t bank[SUNSPEC_REG_COUNT];
+    Inv_Data[0].pw_total=100;Inv_Data[1].pw_total=300;
+    sampleReceived(0);sampleReceived(1);polled[1]=false;
+    assert(ssBuildBank(1,bank)&&bank[84]==0x8000&&bank[101]==0x8000&&bank[108]==2&&bank[95]==2468);
+    assert(ssBuildBank(2,bank)&&bank[84]==100);
+    assert(ssBuildBank(3,bank)&&bank[84]==0x8000&&bank[95]==1234);
+    polled[1]=true;
+    assert(ssBuildBank(1,bank)&&bank[84]==400&&bank[108]==4);
+    tick=70001;
+    assert(ssBuildBank(1,bank)&&bank[84]==0x8000);
+    sampleReceived(0);sampleReceived(1);
+    assert(ssBuildBank(1,bank)&&bank[84]==400);
+    night=true;
+    assert(ssBuildBank(1,bank)&&bank[84]==0&&bank[101]==0&&bank[95]==2468&&bank[108]==2);
+    night=false;inverterCount=1;
   }
   Inv_Prop[0].invType=3;transmissions=reads=0;
   assert(!setMaxPower(0));querying(0);assert(decodeQueryAnswer(0)!=0);

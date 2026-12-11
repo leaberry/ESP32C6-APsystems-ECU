@@ -228,6 +228,7 @@ void loop() {
     StateLock lock(stateMutex);
     dispatchCommands();
     pollSchedulerLoop();
+    ssPublishSnapshot(false);
   }
 
    consoleTransportLoop();

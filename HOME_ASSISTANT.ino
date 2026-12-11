@@ -7,9 +7,9 @@ static uint32_t haNextConnect=0,haNextWork=0,haNextState=0;
 static bool haDiscoveryPending=true;
 static int haDiscoveryCursor=-1,haStateCursor=-1,haControl=-1;
 static int haControlValue=0;
-static uint32_t haSampleAt[9]={};
-static bool haHasSample[9]={};
-static char haSampleSerial[9][13]={};
+static uint32_t sampleAt[9]={};
+static bool hasSample[9]={};
+static char sampleSerial[9][13]={};
 static String haControlStatus[9];
 static char haControlSerial[13]={};
 static JsonDocument haRegistry;
@@ -51,15 +51,15 @@ bool haPublishJson(const String &topic,JsonDocument &doc,bool retained=true) {
   return true;
 }
 
-bool haFresh(int which) {
+bool sampleFresh(int which) {
   uint32_t allowed=max(60000UL,pollIntervalSeconds*2000UL+10000UL);
-  return haHasSample[which]&&!strcmp(haSampleSerial[which],Inv_Prop[which].invSerial)&&
-    (uint32_t)(millis()-haSampleAt[which])<=allowed;
+  if ((uint32_t)(millis()-sampleAt[which]) > allowed) hasSample[which] = false;
+  return hasSample[which] && !strcmp(sampleSerial[which], Inv_Prop[which].invSerial);
 }
-void haTelemetry(int which) {
-  if(!haEnabled||which<0||which>=9)return;
-  haSampleAt[which]=millis();haHasSample[which]=true;
-  strlcpy(haSampleSerial[which],Inv_Prop[which].invSerial,13);
+void sampleReceived(int which) {
+  if(which<0||which>=9)return;
+  sampleAt[which]=millis();hasSample[which]=true;
+  strlcpy(sampleSerial[which],Inv_Prop[which].invSerial,13);
 }
 
 void haAvailability(JsonObject component,const String &topic,const char *field) {
@@ -145,14 +145,14 @@ void haStateDocument(JsonDocument &doc,int which) {
   doc["energy_status"]=haEnergyStatus();doc["energy_error"]=haEnergyError;
   if(which<0) {
     float watts=0;uint64_t today=0;bool valid=inverterCount>0;
-    for(int i=0;i<inverterCount;++i){watts+=Inv_Data[i].pw_total;today+=energyTodayWhFor(i);valid=valid&&haFresh(i)&&polled[i];}
+    for(int i=0;i<inverterCount;++i){watts+=Inv_Data[i].pw_total;today+=energyTodayWhFor(i);valid=valid&&sampleFresh(i)&&polled[i];}
     doc["power_valid"]=night||valid;doc["power_w"]=night?0:round1(watts);
     if(haMeterReady)doc["energy_kwh"]=(double)haMeter.aggregate/1000000.0;else doc["energy_kwh"]="None";
     doc["today_kwh"]=(double)today/1000.0;
     doc["wifi_rssi"]=WiFi.RSSI();doc["uptime_s"]=millis()/1000;
     return;
   }
-  bool fresh=haFresh(which)&&polled[which]&&!night;
+  bool fresh=sampleFresh(which)&&polled[which]&&!night;
   doc["telemetry_valid"]=fresh;doc["power_valid"]=fresh||night;
   doc["radio_valid"]=fresh&&Inv_Data[which].radioMetricsValid;
   doc["power_w"]=night?0:round1(Inv_Data[which].pw_total);
@@ -197,7 +197,7 @@ void haReceive(char *topic,uint8_t *payload,unsigned int length) {
      command["session"]!=haSession||command["value"].as<int>()<20||command["value"].as<int>()>500) {
     haControlStatus[which]="rejected: invalid or stale command";return;
   }
-  if(haControl>=0||operations.busy()||actionFlag||!haFresh(which)||!polled[which]||pollingNightModeActive()) {
+  if(haControl>=0||operations.busy()||actionFlag||!sampleFresh(which)||!polled[which]||pollingNightModeActive()) {
     haControlStatus[which]="rejected: busy or inverter unavailable";return;
   }
   haControl=which;haControlSession=haSession;haControlValue=command["value"];haControlStatus[which]="pending";strlcpy(haControlSerial,Inv_Prop[which].invSerial,13);
@@ -316,7 +316,7 @@ void haLoop() {
     int which=haControl;haControl=-1;
     if(!haClient.connected()||haControlSession!=haSession){haControlStatus[which]="failed: MQTT session changed";return;}
     // Serial identity is rechecked against the last observed telemetry slot.
-    if(!inverterSupportsThrottle(which)||strcmp(haControlSerial,Inv_Prop[which].invSerial)||!haFresh(which)||!polled[which]||pollingNightModeActive()){haControlStatus[which]="failed: inverter changed or unavailable";return;}
+    if(!inverterSupportsThrottle(which)||strcmp(haControlSerial,Inv_Prop[which].invSerial)||!sampleFresh(which)||!polled[which]||pollingNightModeActive()){haControlStatus[which]="failed: inverter changed or unavailable";return;}
     desiredThrottle[which]=haControlValue;
     bool applied=setMaxPower(which);
     if(!applied)desiredThrottle[which]=-1;

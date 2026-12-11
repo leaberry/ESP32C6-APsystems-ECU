@@ -96,7 +96,7 @@ uint16_t readPollReplies(uint16_t,uint16_t accepted,uint32_t){
  if(decodes++<failDecodes)return accepted;
  pollDiagnosticsReply(0);pollDiagnosticsAccepted(0);pollPublishTelemetry(0);return accepted|1;
 }
-void energyRecordTelemetry(int){++telemetry;}void haTelemetry(int){}void mqttPoll(int){}
+void energyRecordTelemetry(int){++telemetry;}void sampleReceived(int){}void mqttPoll(int){}
 '''
 code += (root / 'ZIGBEE_POLLING.ino').read_text(encoding='utf-8')
 code += r'''
