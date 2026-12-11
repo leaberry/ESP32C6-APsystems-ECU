@@ -62,6 +62,8 @@
 #include <rtc_wdt.h>
            
 #include "SPIFFS.h"
+bool settingsWriteBytes(const char *path, const uint8_t *bytes, size_t size);
+#include "DURABLE_FILE.h"
 #include "FS.h"
 #include <EEPROM.h>
 #include <ArduinoJson.h>

@@ -294,13 +294,13 @@ static float gridTolerance(const char *code) {
   return .03f;
 }
 
-static bool gridSaveBackup(uint8_t which, const GridProtectionSnapshot &snapshot) {
-  String path="/grid-backup-"+String(which)+".json";
-  File file=SPIFFS.open(path,"w"); if(!file) return false;
+static bool gridSaveBackup(uint8_t which, const GridProtectionSnapshot &snapshot, bool restoring) {
+  String path = String(restoring ? "/grid-before-" : "/grid-backup-") + String(which) + ".json";
+  if (!snapshot.count) return false;
   JsonDocument doc; doc["schema"]="esp32c6-ecu.gridbackup/v1"; doc["inverter"]=which;
   doc["serial"]=Inv_Prop[which].invSerial;
   for(uint8_t i=0;i<snapshot.count;++i) doc["values"][snapshot.values[i].code]=snapshot.values[i].value;
-  bool ok=serializeJson(doc,file)>0; file.close(); return ok;
+  return replaceJson(path, doc);
 }
 
 bool gridProfileValidateFile() {
@@ -321,64 +321,119 @@ static bool gridApplyValue(uint8_t which, const char *code, float value) {
   return true;
 }
 
-static bool gridApplyUploadedProfile(uint8_t which) {
-  if(which>=inverterCount||!SPIFFS.exists(GRID_PROFILE_FILE)){gridSetStatus("No uploaded profile or invalid inverter.");return false;}
-  File file=SPIFFS.open(GRID_PROFILE_FILE,"r"); JsonDocument doc;
-  DeserializationError err=deserializeJson(doc,file); file.close();
-  if(err||String((const char*)(doc["schema"]|""))!="invdriver.gridprofile/v1"){
-    gridSetStatus("Profile JSON/schema is invalid."); return false;
+// Build the complete plan before writing. A partial read cannot authorize
+// changing the subset of requested points that happened to arrive.
+static bool gridExecute(uint8_t which, const GridProtectionSnapshot &before,
+                        const GridProtectionSnapshot &plan, bool restoring) {
+  bool change[36] = {};
+  GridProtectionSnapshot rollback;
+  if (!plan.count || plan.count > 36) return false;
+  for (uint8_t i = 0; i < plan.count; ++i) {
+    const auto &point = plan.values[i];
+    uint8_t encoded[20];
+    size_t length = 0;
+    float current;
+    if (!gridGet(before, point.code, current) ||
+        !gridEncode(which, point.code, point.value, encoded, length)) {
+      gridSetStatus("Unsupported or unreadable point. No changes sent.");
+      return false;
+    }
+    change[i] = fabsf(current - point.value) > gridTolerance(point.code);
+    if (change[i]) {
+      if (!gridEncode(which, point.code, current, encoded, length)) {
+        gridSetStatus("Cannot encode a rollback value. No changes sent.");
+        return false;
+      }
+      gridAdd(rollback, point.code, current);
+    }
   }
-  if(!queryInverterInfo(which) && !Inv_Data[which].modelCode)
-    consoleOut(F("grid profile: version query unavailable; using configured inverter family"));
-  GridProtectionSnapshot before;
-  if(!gridReadProtection(which,before)){gridSetStatus("Protection read-back unavailable; nothing was written.");return false;}
-  if(!gridSaveBackup(which,before)){gridSetStatus("Could not save the pre-change backup; nothing was written.");return false;}
-
-  uint8_t written=0, inSync=0, skipped=0;
-  struct Intended { char code[3]; float value; } intended[36]; uint8_t intendedCount=0;
-  for(JsonObject point:doc["points"].as<JsonArray>()){
-    const char *code=point["apply"]["aps_code"]|""; float value=point["native"]["value"]|NAN;
-    if(strlen(code)!=2||!isfinite(value)){++skipped;continue;}
-    float minV=point["range"]["min"]|value,maxV=point["range"]["max"]|value;
-    float current=0; uint8_t l2[20]; size_t l2Len=0;
-    // Fail closed: only write codes this exact inverter returned and we can encode.
-    if(value<minV||value>maxV||!gridSafeValue(code,value)||!gridGet(before,code,current)||
-       !gridEncode(which,code,value,l2,l2Len)){++skipped;continue;}
-    if(intendedCount<36){strlcpy(intended[intendedCount].code,code,3);intended[intendedCount++].value=value;}
-    if(fabsf(current-value)<=gridTolerance(code)){++inSync;continue;}
-    if(gridApplyValue(which,code,value)) ++written; else {gridSetStatus("A protection write failed; stopped.");return false;}
+  if (!rollback.count) {
+    gridSetStatus("All requested values already match. Backup retained.");
+    return true;
   }
-  if(!written){gridSetStatus("Profile checked: "+String(inSync)+" values already matched, "+String(skipped)+" unsupported/unverifiable.");return inSync>0;}
+  // Restore keeps its source intact and records the pre-restore state separately.
+  if (!gridSaveBackup(which, rollback, restoring)) {
+    gridSetStatus("Backup verification failed. No changes sent.");
+    return false;
+  }
+  bool sent = true;
+  for (uint8_t i = 0; i < plan.count; ++i) {
+    if (change[i] && !gridApplyValue(which, plan.values[i].code, plan.values[i].value)) {
+      sent = false;
+      break;
+    }
+  }
   delay(1200);
   GridProtectionSnapshot after;
-  if(!gridReadProtection(which,after)){gridSetStatus("Writes sent, but final read-back failed. Inspect the inverter before retrying.");return false;}
-  uint8_t verified=0;
-  for(uint8_t i=0;i<intendedCount;++i){float got=0;if(gridGet(after,intended[i].code,got)&&fabsf(got-intended[i].value)<=gridTolerance(intended[i].code))++verified;}
-  bool ok=verified==intendedCount;
-  gridSetStatus(String(doc["id"]|"profile")+": wrote "+String(written)+", verified "+String(verified)+"/"+String(intendedCount)+", skipped "+String(skipped)+(ok?".":"; verification FAILED."));
-  return ok;
+  bool verified = gridReadProtection(which, after);
+  for (uint8_t i = 0; i < plan.count; ++i) {
+    float actual;
+    const auto &point = plan.values[i];
+    if (!gridGet(after, point.code, actual) ||
+        fabsf(actual - point.value) > gridTolerance(point.code)) verified = false;
+  }
+  gridSetStatus(sent && verified ? "All requested values verified." :
+      "Operation incomplete. Inspect the inverter before retrying. Backup retained.");
+  return sent && verified;
+}
+
+static bool gridPlanPoint(GridProtectionSnapshot &plan, const char *code, float value) {
+  float prior;
+  if (!code || strlen(code) != 2 || !isfinite(value) || plan.count >= 36 ||
+      gridGet(plan, code, prior) || !gridSafeValue(code, value)) return false;
+  gridAdd(plan, code, value);
+  return gridGet(plan, code, prior);
+}
+
+static bool gridApplyUploadedProfile(uint8_t which) {
+  if (which >= inverterCount) return false;
+  File file = SPIFFS.open(GRID_PROFILE_FILE, "r");
+  JsonDocument doc;
+  bool valid = file && !deserializeJson(doc, file) && !doc.overflowed() &&
+      doc["schema"] == "invdriver.gridprofile/v1" && doc["points"].is<JsonArray>();
+  file.close();
+  GridProtectionSnapshot plan;
+  for (JsonVariant point : doc["points"].as<JsonArray>()) {
+    const char *code = point["apply"]["aps_code"] | "";
+    float value = point["native"]["value"] | NAN;
+    if (!valid || value < (point["range"]["min"] | value) ||
+        value > (point["range"]["max"] | value) || !gridPlanPoint(plan, code, value)) {
+      valid = false;
+      break;
+    }
+  }
+  if (!valid || !plan.count) {
+    gridSetStatus("Invalid, repeated, unsupported or excessive profile points. No changes sent.");
+    return false;
+  }
+  queryInverterInfo(which);
+  GridProtectionSnapshot before;
+  if (!gridReadProtection(which, before)) {
+    gridSetStatus("Protection read failed. No changes sent.");
+    return false;
+  }
+  return gridExecute(which, before, plan, false);
 }
 
 static bool gridRestoreBackup(uint8_t which) {
-  String path="/grid-backup-"+String(which)+".json"; File file=SPIFFS.open(path,"r");
-  if(!file){gridSetStatus("No backup exists for this inverter.");return false;}
-  JsonDocument doc; DeserializationError err=deserializeJson(doc,file); file.close();
-  if(err||String((const char*)(doc["serial"]|""))!=Inv_Prop[which].invSerial){gridSetStatus("Backup is invalid or belongs to another inverter.");return false;}
-  GridProtectionSnapshot current;if(!gridReadProtection(which,current)){gridSetStatus("Cannot read current protection values; restore cancelled.");return false;}
-  uint8_t written=0,skipped=0; GridProtectionSnapshot intended;
-  for(JsonPair kv:doc["values"].as<JsonObject>()){
-    const char *code=kv.key().c_str();float value=kv.value().as<float>(),cur=0;
-    if(!gridGet(current,code,cur)){++skipped;continue;}
-    gridAdd(intended,code,value);
-    if(fabsf(cur-value)<=gridTolerance(code))continue;
-    if(gridApplyValue(which,code,value))++written;else ++skipped;
+  if (which >= inverterCount) return false;
+  String path = "/grid-backup-" + String(which) + ".json";
+  if (!recoverFile(path)) { gridSetStatus("Backup recovery failed."); return false; }
+  File file = SPIFFS.open(path, "r");
+  JsonDocument doc;
+  bool valid = file && !deserializeJson(doc, file) && !doc.overflowed() &&
+      doc["schema"] == "esp32c6-ecu.gridbackup/v1" &&
+      doc["serial"] == Inv_Prop[which].invSerial && doc["values"].is<JsonObject>();
+  file.close();
+  GridProtectionSnapshot plan, before;
+  for (JsonPair item : doc["values"].as<JsonObject>()) {
+    if (!gridPlanPoint(plan, item.key().c_str(), item.value() | NAN)) valid = false;
   }
-  delay(1200);GridProtectionSnapshot after;bool read=gridReadProtection(which,after);
-  uint8_t verified=0;
-  if(read) for(uint8_t i=0;i<intended.count;++i){float got=0;if(gridGet(after,intended.values[i].code,got)&&fabsf(got-intended.values[i].value)<=gridTolerance(intended.values[i].code))++verified;}
-  bool ok=read&&skipped==0&&verified==intended.count;
-  gridSetStatus("Backup restore sent "+String(written)+", verified "+String(verified)+"/"+String(intended.count)+", skipped "+String(skipped)+(ok?".":"; verification FAILED."));
-  return ok;
+  if (!valid || !plan.count || !gridReadProtection(which, before)) {
+    gridSetStatus("Cannot validate the backup or read the inverter. No changes sent.");
+    return false;
+  }
+  return gridExecute(which, before, plan, true);
 }
 
 void gridProfileHandleAction(uint8_t action) {

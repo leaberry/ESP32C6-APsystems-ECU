@@ -80,6 +80,7 @@ jobs:
         run: python3 tools/test_settings_backup.py
       - name: Test Home Assistant retained recovery and controls
         run: |
+          python3 tools/test_grid_plan.py
           python3 tools/test_home_assistant.py
           python3 tools/test_mqtt_publish.py
           python3 tools/test_mqtt_status.py

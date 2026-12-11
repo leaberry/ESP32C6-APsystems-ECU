@@ -229,7 +229,15 @@ void restored(){
  uint8_t address[8];assert(settingsRadioAddress(address));for(int i=0;i<8;++i)assert(address[i]==8-i);
  assert(settingsHasRestoredIdentity());
 }
+#include "DURABLE_FILE.h"
 int main(){
+ for (int fail=1;fail<=4;fail++) {
+   files.clear(); files["/profile"]="prior"; mutations=0; failAt=fail;
+   assert(!replaceBytes("/profile",(const uint8_t*)"new",3));
+   failAt=0;
+   assert(recoverFile("/profile") && files["/profile"]=="prior");
+ }
+ files.clear(); mutations=0;
  // QT2 survives backup/restore with all four physical inputs.
  init();sample["payload"]["inverters"][0]["type"]=3;
  for(int i=0;i<4;++i)sample["payload"]["inverters"][0]["panels"][i]=true;
