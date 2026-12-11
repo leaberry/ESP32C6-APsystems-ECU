@@ -35,7 +35,13 @@ using boolean=bool;
 #define MQTTDISCONNECT 0xE0
 #define MQTT_DISCONNECTED -1
 uint32_t millis(){return 100;}
-struct Network {
+#define MQTTQOS1 2
+void yield(){}
+struct WiFiClient {
+ size_t write(uint8_t){return 1;}
+ size_t pos=0;
+ bool available(){return pos<wire.size();}
+ virtual int read(){return wire.at(pos++);}
  bool up=true;int limit=-1,stops=0;
  std::vector<uint8_t> wire;
  void connect(){wire.clear();limit=-1;up=true;}
@@ -46,10 +52,16 @@ struct Network {
   if(limit>=0)n=std::min(n,(size_t)limit);
   wire.insert(wire.end(),p,p+n);if(limit>=0)limit-=n;return n;
  }
-} haNetwork;
+};
+''' + production[production.index("static constexpr uint16_t HA_PACKET_BYTES"):production.index("static bool haBufferReady")] + r'''
 struct PubSubClient {
- Network *_client=&haNetwork;
- uint8_t buffer[8192];uint16_t bufferSize=sizeof(buffer);int _state=0;
+ WiFiClient *_client=&haNetwork;
+ WiFiClient *stream=nullptr;
+ uint16_t socketTimeout=2;
+ boolean readByte(uint8_t *);
+ boolean readByte(uint8_t *,uint16_t *);
+ uint32_t readPacket(uint8_t *);
+ uint8_t buffer[HA_PACKET_BYTES];uint16_t bufferSize=sizeof(buffer);int _state=0;
  uint32_t lastInActivity=0,lastOutActivity=0;
  bool connected(){return _client->up;}
  boolean beginPublish(const char*,unsigned int,boolean);
@@ -64,6 +76,9 @@ struct PubSubClient {
 } haClient;
 '''
 for signature in [
+    'boolean PubSubClient::readByte(uint8_t * result)',
+    'boolean PubSubClient::readByte(uint8_t * result, uint16_t * index)',
+    'uint32_t PubSubClient::readPacket(',
     'boolean PubSubClient::beginPublish(', 'int PubSubClient::endPublish(',
     'size_t PubSubClient::write(const uint8_t', 'boolean PubSubClient::write(uint8_t header',
     'size_t PubSubClient::buildHeader(', 'uint16_t PubSubClient::writeString(',
@@ -82,6 +97,16 @@ std::vector<uint8_t> frame(const String&topic,const String&payload){
  return result;
 }
 int main(){
+ for(size_t n: {8192,8193,9000,66000}) {
+   haNetwork.wire=frame("aps_ecu/123456789ABC/energy",String(n,'x'));
+   haNetwork.pos=haNetwork.received=0;
+   uint8_t count;
+   uint32_t len=haClient.readPacket(&count);
+   assert(haNetwork.received==haNetwork.wire.size());
+   if(n<=8193) assert(len==haNetwork.received && !haNetwork.dropped());
+   else assert(!len && haNetwork.dropped());
+ }
+ haNetwork.connect();
  const String topic="aps_ecu/123456789ABC/inverter/408000000001/state";
  JsonDocument doc;doc["value"]=String(1200,'x');String payload;serializeJson(doc,payload);
  const auto expected=frame(topic,payload);

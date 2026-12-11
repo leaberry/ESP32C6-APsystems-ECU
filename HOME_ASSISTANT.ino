@@ -1,5 +1,21 @@
 #include "HA_MODEL.h"
-static WiFiClient haNetwork;
+// PubSubClient 2.8 consumes one packet per loop() and silently drops it
+// when it exceeds the buffer. Count bytes below its callback boundary so
+// a dropped checkpoint cannot look like a broker with no retained state.
+static constexpr uint16_t HA_PACKET_BYTES = 8192 + 256;
+class HaNetwork : public WiFiClient {
+public:
+  size_t received = 0;
+  using WiFiClient::read;
+  int read() override {
+    int value = WiFiClient::read();
+    if (value >= 0) ++received;
+    return value;
+  }
+  bool dropped() const { return received > HA_PACKET_BYTES; }
+};
+static HaNetwork haNetwork;
+static bool haBufferReady = false;
 PubSubClient haClient(haNetwork);
 String haBase,haSession;
 static String haConnectedBroker,haControlSession;
@@ -46,7 +62,7 @@ bool haPublishJson(const String &topic,JsonDocument &doc,bool retained=true) {
   size_t length=measureJson(doc);
   if(length>16384)return false;
   if(!haClient.beginPublish(topic.c_str(),length,retained))return haAbortPublish();
-  HaPublishWriter writer{haClient};size_t sent=serializeJson(doc,writer);writer.flush();
+  HaPublishWriter writer{haClient,{}};size_t sent=serializeJson(doc,writer);writer.flush();
   if(!writer.good||sent!=length||!haClient.endPublish())return haAbortPublish();
   return true;
 }
@@ -280,11 +296,14 @@ void haBegin() {
   haBase="aps_ecu/"+String(ECU_ID);
   haRegistry["topics"].to<JsonArray>();haEnergyBegin();
   haClient.setCallback(haReceive);haClient.setKeepAlive(30);haClient.setSocketTimeout(2);
-  if(haEnabled||haConfigured)haClient.setBufferSize(8192);
+  if (haEnabled || haConfigured) {
+    haBufferReady = haClient.setBufferSize(HA_PACKET_BYTES);
+    if (!haBufferReady) haEnergyBlock("mqtt_buffer_unavailable");
+  }
 }
 
 void haLoop() {
-  if((!haEnabled&&!haConfigured)||haDisabledDone)return;
+  if (!haBufferReady || (!haEnabled && !haConfigured) || haDisabledDone) return;
   uint32_t now=millis();
   if(haClient.connected()&&haConnectedBroker!=haBrokerKey()) {
     haPublishText(haBase+"/status","offline",true);haClient.disconnect();
@@ -310,7 +329,14 @@ void haLoop() {
        !haClient.subscribe((haBase+"/inverter/+/limit/set").c_str()))) {haAbortPublish();return;}
     if(!haPublishText(status,haEnabled?"online":"offline",true))return;
   }
+  haNetwork.received = 0;
   haClient.loop();
+  if (haNetwork.dropped()) {
+    // The reader discarded the topic too. Protect both retained documents.
+    haInventoryCorrupt = true;
+    haEnergyBlock("mqtt_packet_too_large");
+    return;
+  }
   haEnergyCommit();
   if(haControl>=0&&!operations.busy()&&!actionFlag) {
     int which=haControl;haControl=-1;

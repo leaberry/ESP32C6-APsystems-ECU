@@ -37,7 +37,7 @@ uint32_t tick=1000,randomValue=0;
 uint32_t millis(){return tick;}
 uint32_t esp_random(){return ++randomValue;}
 size_t strlcpy(char *d,const char *s,size_t n){snprintf(d,n,"%s",s);return strlen(s);}
-struct WiFiClient{bool stopped=false;void stop(){stopped=true;}};
+struct WiFiClient{virtual int read(){return 42;}bool stopped=false;void stop(){stopped=true;}};
 struct IPAddress{String toString(){return "192.0.2.1";}};
 const int WL_CONNECTED=3;
 struct {int status(){return WL_CONNECTED;} int RSSI(){return -50;} IPAddress localIP(){return {};}}WiFi;
@@ -53,7 +53,7 @@ struct PubSubClient {
  bool connected(){return up&&!network.stopped;}
  void disconnect(){up=false;incoming.clear();subscriptions.clear();}
  void setCallback(decltype(callback) f){callback=f;}
- void setKeepAlive(int){} void setSocketTimeout(int){} bool setBufferSize(int){return true;}
+ void setKeepAlive(int){} void setSocketTimeout(int){} bool canAllocate=true;bool setBufferSize(int){return canAllocate;}
  void setServer(const char*,int){}
  bool connect(const char*,const char*,const char*,const char*,int,bool,const char*){up=true;network.stopped=false;return true;}
  bool subscribe(const char *t){if(failSubscribe)return false;subscriptions.push_back(t);if(retained.count(t))incoming.push_back({t,retained[t],true});return true;}
@@ -66,7 +66,7 @@ struct PubSubClient {
  bool beginPublish(const char *t,size_t,bool r){current=t;data.clear();retain=r;return connected()&&!failPublish;}
  size_t write(const uint8_t *p,size_t n){if(!connected())return 0;if(writeLimit>=0)n=std::min(n,(size_t)writeLimit);data.append((const char*)p,n);if(writeLimit>=0)writeLimit-=n;return n;}
  bool endPublish(){return publish(current.c_str(),data.c_str(),retain);}
- void loop(){if(!incoming.empty()){auto m=incoming.front();incoming.pop_front();callback(m.topic.data(),(uint8_t*)m.payload.data(),m.payload.size());}}
+ size_t dropped=0;void loop(){for(size_t i=0;i<dropped;++i)network.read();dropped=0;if(!incoming.empty()){auto m=incoming.front();incoming.pop_front();callback(m.topic.data(),(uint8_t*)m.payload.data(),m.payload.size());}}
 };
 bool haEnabled=true,haConfigured=true,timeRetrieved=true;
 char ECU_ID[13]="123456789ABC",haDiscoveryPrefix[49]="homeassistant",fleetName[33]="Solar";
@@ -115,7 +115,9 @@ void command(const std::string &body){String t=haBase+"/inverter/"+Inv_Prop[0].i
 int main(){
  strcpy(Inv_Prop[0].invSerial,"408000000001");strcpy(Inv_Prop[1].invSerial,"408000000002");
  for(int i=0;i<2;++i){strcpy(Inv_Prop[i].invLocation,"Roof");Inv_Prop[i].conPanels[0]=true;polled[i]=true;desiredThrottle[i]=-1;}
- haBegin();haClient.up=true;haSession="first";energyReconnect();assert(!haMeterReady);ack();assert(haMeterReady&&haMeter.aggregate==0);
+ haClient.canAllocate=false;haBegin();haLoop();
+ assert(!haClient.connected() && haEnergyCorrupt && !haBufferReady);
+ haClient.canAllocate=true;haBegin();haClient.up=true;haSession="first";energyReconnect();assert(!haMeterReady);ack();assert(haMeterReady&&haMeter.aggregate==0);
  haEnergyCredit(0,1.25);haEnergyCredit(1,2.5);assert(haMeter.aggregate==0);ack();assert(haMeter.aggregate==3750);
  // Broker accepted a checkpoint but its echo was lost. Same RAM must not double count.
  haEnergyCredit(0,1);haClient.dropEcho=true;haEnergyCommit();assert(haMeter.aggregate==3750);
@@ -217,6 +219,10 @@ int main(){
  haEnabled=true;haEnergyBegin();haClient.retained.clear();energyReconnect();ack();
  haEnergyCredit(0,10);ack();assert(haMeterReady&&haMeter.aggregate==10000);
  const auto checkpoint=haClient.retained[haBase+"/energy"];
+ haClient.dropped=HA_PACKET_BYTES+1;haLoop();
+ assert(haInventoryCorrupt && haEnergyCorrupt);
+ probe();ack();assert(!haMeterReady && haClient.retained[haBase+"/energy"]==checkpoint);
+ haInventoryCorrupt=false;energyReconnect();ack();
  haEnergyCredit(0,1);haClient.writeLimit=1;haEnergyCommit();
  assert(haNetwork.stopped&&!haClient.connected());
  assert(haClient.retained[haBase+"/energy"]==checkpoint&&haMeter.aggregate==10000);
