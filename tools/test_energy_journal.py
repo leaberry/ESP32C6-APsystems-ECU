@@ -103,6 +103,23 @@ int main() {
     energyHistoryBegin();
     assert(energyLifetimeWhFor(0)==140);
     assert(disk.at(ENERGY_HISTORY_FILE).size()==2*good.size());
+    disk[ENERGY_HISTORY_RESTORE_FILE]=good;
+    failRead=true; assert(!energyValidateRestoreFile(message)); failRead=false;
+    disk[ENERGY_HISTORY_RESTORE_FILE]=good+good;
+    assert(!energyValidateRestoreFile(message));
+    EnergyDayRecord invalid{};
+    memcpy(&invalid,good.data(),sizeof(invalid));
+    invalid.dateKey=20260229;
+    invalid.crc=energyCrc32((uint8_t*)&invalid,offsetof(EnergyDayRecord,crc));
+    assert(!energyValidRecord(invalid));
+    disk.clear(); energyHistoryBegin();
+    energyRecordDelta(0,55); assert(energySaveTodayCheckpoint(message));
+    failRemove=true; assert(!energyWipeHistory(message));
+    assert(energyTodayWhFor(0)==55);
+    failRemove=false;
+    energyRestoreUploadBegin();energyRestoreUploadClose();
+    assert(energyRestoreUploadFinish(message));
+    energyHistoryBegin(); assert(energyTodayWhFor(0)==0 && energyLifetimeWhFor(0)==0);
 }
 '''
 with tempfile.TemporaryDirectory() as temp:

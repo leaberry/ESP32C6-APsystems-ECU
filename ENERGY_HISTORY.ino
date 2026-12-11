@@ -60,7 +60,7 @@ struct DailyInverterStats {
 static DailyInverterStats energyDailyStats[YC600_MAX_NUMBER_OF_INVERTERS] = {};
 
 static void energyResetDailyStats() {
-  memset(energyDailyStats, 0, sizeof(energyDailyStats));
+  for (auto &stats : energyDailyStats) stats = DailyInverterStats{};
 }
 
 void energyResetInverterState(uint8_t which) {
@@ -104,6 +104,11 @@ static uint32_t energyLocalDateKey() {
 static bool energyValidRecord(const EnergyDayRecord &record) {
   if (record.magic != ENERGY_RECORD_MAGIC || record.dateKey < 20200101UL ||
       record.dateKey > 20991231UL) return false;
+  const unsigned year = record.dateKey / 10000;
+  const unsigned month = record.dateKey / 100 % 100, day = record.dateKey % 100;
+  static const unsigned days[] = {0,31,28,31,30,31,30,31,31,30,31,30,31};
+  // The accepted year range ends before the 2100 exception.
+  if (!month || month > 12 || !day || day > days[month] + (month == 2 && year % 4 == 0)) return false;
   return record.crc == energyCrc32((const uint8_t *)&record,
                                    offsetof(EnergyDayRecord, crc));
 }
@@ -694,14 +699,16 @@ static bool energyValidateRestoreFile(String &error) {
     return false;
   }
   EnergyDayRecord record = {};
-  size_t recordIndex = 0;
-  while (candidate.read((uint8_t *)&record, sizeof(record)) == sizeof(record)) {
-    ++recordIndex;
-    if (!energyValidRecord(record)) {
+  const size_t count = candidate.size() / sizeof(record);
+  uint32_t last = 0;
+  for (size_t index = 0; index < count; ++index) {
+    if (candidate.read((uint8_t *)&record, sizeof(record)) != sizeof(record) ||
+        !energyValidRecord(record) || record.dateKey <= last) {
       candidate.close();
-      error = "Backup record " + String(recordIndex) + F(" failed its format or CRC check.");
+      error = "Backup record " + String(index + 1) + F(" is unreadable, invalid or out of date order.");
       return false;
     }
+    last = record.dateKey;
   }
   candidate.close();
   return true;
@@ -745,11 +752,19 @@ bool energyRestoreUploadFinish(String &message) {
     return false;
   }
 
-  if (SPIFFS.exists(ENERGY_TODAY_CHECKPOINT_FILE))
-    SPIFFS.remove(ENERGY_TODAY_CHECKPOINT_FILE);
+  if (SPIFFS.exists(ENERGY_TODAY_CHECKPOINT_FILE) && !SPIFFS.remove(ENERGY_TODAY_CHECKPOINT_FILE)) {
+    energyJournalReady = false;
+    if (SPIFFS.rename(ENERGY_HISTORY_FILE, ENERGY_HISTORY_RESTORE_FILE))
+      energyJournalReady = !hadHistory || SPIFFS.rename(ENERGY_HISTORY_PREVIOUS_FILE, ENERGY_HISTORY_FILE);
+    message = "Could not remove today's checkpoint. Restore cancelled. Check storage before restarting.";
+    return false;
+  }
   energyHistoryBegin();
-  if (SPIFFS.exists(ENERGY_HISTORY_PREVIOUS_FILE))
-    SPIFFS.remove(ENERGY_HISTORY_PREVIOUS_FILE);
+  if (!energyJournalReady || (SPIFFS.exists(ENERGY_HISTORY_PREVIOUS_FILE) &&
+                              !SPIFFS.remove(ENERGY_HISTORY_PREVIOUS_FILE))) {
+    message = "Journal activated but verification or cleanup failed. Retain your backup.";
+    return false;
+  }
   consoleOut(F("energy history: validated backup restored"));
   message = F("Production history restored. Current-day RAM counters were reset.");
   return true;
@@ -759,15 +774,13 @@ bool energyWipeHistory(String &message) {
   energyRestoreUploadClose();
   energyRestoreUploadStarted = false;
   energyRestoreUploadFailed = false;
-  if (SPIFFS.exists(ENERGY_HISTORY_RESTORE_FILE))
-    SPIFFS.remove(ENERGY_HISTORY_RESTORE_FILE);
-  if (SPIFFS.exists(ENERGY_HISTORY_PREVIOUS_FILE))
-    SPIFFS.remove(ENERGY_HISTORY_PREVIOUS_FILE);
-  if (SPIFFS.exists(ENERGY_TODAY_CHECKPOINT_FILE))
-    SPIFFS.remove(ENERGY_TODAY_CHECKPOINT_FILE);
-  if (SPIFFS.exists(ENERGY_HISTORY_FILE) && !SPIFFS.remove(ENERGY_HISTORY_FILE)) {
-    message = F("The history journal could not be removed.");
-    return false;
+  for (const char *path : {ENERGY_HISTORY_RESTORE_FILE, ENERGY_HISTORY_PREVIOUS_FILE,
+                           "/energy-repair.tmp", "/energy-damaged.bin",
+                           ENERGY_TODAY_CHECKPOINT_FILE, ENERGY_HISTORY_FILE}) {
+    if (SPIFFS.exists(path) && !SPIFFS.remove(path)) {
+      message = F("History wipe incomplete. Check storage and retry.");
+      return false;
+    }
   }
   energyHistoryBegin();
   consoleOut(F("energy history: permanently wiped by administrator"));
