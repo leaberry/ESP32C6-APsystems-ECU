@@ -270,6 +270,8 @@ server.on("/mqtt/test", HTTP_GET, [](AsyncWebServerRequest *request) {
     strlcat(topic, String(Inv_Prop[0].invIdx).c_str(), sizeof(topic));
   }
   String payload = "{\"test\":\"" + String(topic) + "\"}";
+  StateLock lock(stateMutex, std::try_to_lock);
+  if (!lock || pollingRoundInProgress()) return request->send(409, "text/plain", "ECU busy");
   if (!mqttConnect()) {
     request->send(503, "text/plain", "MQTT broker connection failed.");
     return;

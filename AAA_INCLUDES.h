@@ -117,6 +117,7 @@ AsyncEventSource events("/events");
 AsyncWebSocket ws("/ws");
 
 #include <PubSubClient.h>
+#include "LEGACY_PUBLISH.h"
 
 #include <NTPClient.h>
 #include <WiFiUdp.h>

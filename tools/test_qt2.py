@@ -93,9 +93,12 @@ char *split(char *s,const char *sep) {char *p=strstr(s,sep);return p?p+strlen(se
 int Mqtt_Format=0;
 char Mqtt_outTopic[40]="ecu/", ECU_ID[13]="123456789012";
 struct MqttStub {
-  void publish(const char *,const char *json,bool) {std::cout<<"JSON "<<Mqtt_Format<<" "<<json<<'\n';}
+  bool connected(){return true;}
+  void disconnect(){}
+  bool publish(const char *,const char *json,bool) {std::cout<<"JSON "<<Mqtt_Format<<" "<<json<<'\n';return true;}
 } MQTT_Client;
 bool mqttConnect() {return true;}
+#include "LEGACY_PUBLISH.h"
 uint64_t energyRetiredWh(){return 0;}
 uint64_t energyLifetimeWhFor(int) {return 1234;}
 const size_t SUNSPEC_REG_COUNT=124;
@@ -232,7 +235,7 @@ int main() {
     Inv_Data[0].en_total=123456789;Inv_Data[0].pw_total=2000;
     for(int i=0;i<4;++i) {en_saved[0][i]=135917;Inv_Data[0].power[i]=500;}
     std::cout<<"MODEL "<<type<<'\n';
-    for(Mqtt_Format=1;Mqtt_Format<=4;++Mqtt_Format) mqttPoll(0);
+    for(Mqtt_Format=1;Mqtt_Format<=4;++Mqtt_Format) { mqttPoll(0); legacyOutbox.drain(MQTT_Client,mqttConnect,tick,false); }
     polled[0]=true;sampleReceived(0);
     uint16_t bank[SUNSPEC_REG_COUNT];assert(ssBuildBank(2,bank));
     assert(bank[70]==(type==3?103:101) && bank[71]==50 && bank[122]==0xFFFF);

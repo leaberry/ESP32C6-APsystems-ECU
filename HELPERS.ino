@@ -160,7 +160,7 @@ void dispatchCommands() {
     MQTT_Client.disconnect();
     MQTT_Client.setServer(Mqtt_Broker, atoi(Mqtt_Port));
     MQTT_Client.setCallback(MQTT_Receive_Callback);
-    if (Mqtt_Format != 0) mqttConnect();
+    legacyOutbox.retrying = false;
   }
   if (timeChanged.exchange(false)) getTijd();
 }

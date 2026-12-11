@@ -461,11 +461,5 @@ if(Mqtt_Format == 0) return;
     }
 
 
-   // mqttConnect() checks first if we are connected, if not we connect anyway
-   if(mqttConnect() ) MQTT_Client.publish ( Mqtt_send, toMQTT, reTain );
- }
-
-// not domoticz: {"inv_serial":"123456789012","temp":"12,3","p0":"123",p1":"123",p2":"123",p3":"123","energy":"345"}
-//format 2 {"inv_serial":"408000158211","temp":"18.0","p0":"88.4","p1":"88.0","energy":"174.4"}
-//format3 {"inv_serial":"408000158211","acv":68.2,"freq":50.0,"temp":18.0,"dcv":[36.8,37.0],"dcc":[4.3,3.0],"pwr":[nan,nan],"totalen":174.35}
-//format3 {"inv_serial":"408000158211","acv":68.2,"freq":50.0,"temp":18.0,"ch0":[dcv0,dcc0,power0,enSaved0],"ch2":[dcv1,dcc1,power1,en_saved1] etc
+   legacyOutbox.put(which, Mqtt_send, toMQTT, reTain);
+}

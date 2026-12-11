@@ -43,7 +43,7 @@ struct String: std::string {
  template<class T> String(T n):std::string(std::to_string(n)){}
  void toCharArray(char* p,size_t n){snprintf(p,n,"%s",c_str());}
 };
-struct Prop {char invID[5],invSerial[13];int invType;bool conPanels[4]={true,true,false,false};};
+struct Prop {char invID[5],invSerial[13];int invType;int invIdx=12;bool conPanels[4]={true,true,false,false};};
 Prop Inv_Prop[9]={{"0100","000000000001",2},{"0200","000000000002",0},
  {"0300","000000000003",0},{"0400","000000000004",1},{"0500","000000000005",2}};
 struct {int radioRssi,radioLqi;bool radioMetricsValid;float sigQ,acv,acvL2,acvL3,freq,heath,dcv[4],dcc[4],power[4],en_total,pw_total;} Inv_Data[9];
@@ -61,7 +61,24 @@ void delay(uint32_t n){now+=n;}void yield(){} uint32_t esp_random(){return 0;}
 void consoleOut(String){} void diagnosticsAppend(String){}
 String ECU_REVERSE(){return "000000000099";}
 int published[9]={},decodedCount[9]={};
-void energyRecordTelemetry(int i){++published[i];}void sampleReceived(int){}void mqttPoll(int){}
+void energyRecordTelemetry(int i){++published[i];}void sampleReceived(int){}size_t strlcpy(char *d,const char *s,size_t n){return snprintf(d,n,"%s",s);}
+size_t strlcat(char *d,const char *s,size_t n){return strlcpy(d+strlen(d),s,n-strlen(d));}
+#include "LEGACY_PUBLISH.h"
+int Mqtt_Format=1;
+char Mqtt_outTopic[40]="domoticz/in";
+int inverterPhysicalPanelCount(int){return 2;}
+int attempts=0,writes=0;
+bool online=false;
+bool mqttConnect(){++attempts;return online;}
+struct {
+ bool connected(){return online;}
+ void disconnect(){}
+ bool publish(const char *topic,const char *body,bool retained){
+   assert(!strcmp(topic,"domoticz/in")&&strstr(body,"svalue")&&!retained);
+   ++writes;return true;
+ }
+} MQTT_Client;
+
 uint16_t pans[9]={0xA3D8,0xA3D8,0xA3D8,0xA3D8,0xCAFE},rawCurrentPan=0xA3D8;
 bool apsRadioLoadPeer(const char* s,uint16_t* p,uint16_t*){
  for(int i=0;i<inverterCount;++i)if(!strcmp(s,Inv_Prop[i].invSerial)){*p=pans[i];return true;}return false;
@@ -101,6 +118,7 @@ void appendHex(char* out,size_t cap,const uint8_t* b,size_t n){
 }
 
 '''
+code += 'void mqttPoll(' + (root/'AAA_DECODE.ino').read_text().split('void mqttPoll(',1)[1]
 code += function('AAA_DECODE.ino', 'float extractValue(')
 code += function('AAA_DECODE.ino', 'int decodePollMessage(').replace('{', '{ ++decodedCount[which];', 1)
 code += function('ZIGBEE_A_TRANSPORT.ino', 'static void formatApsReply(')
@@ -185,6 +203,14 @@ int main(){
  reset();onSend=[](int i){if(i==0){for(int j:{2,2,3,1,0})queue.push_back(reply(j));}else queue.push_back(reply(i));};
  for(int i=0;i<5;++i)pollingForRound(i);
  assert(sends==2&&pollingRoundSucceeded());
+ legacyOutbox.drain(MQTT_Client,mqttConnect,now,true);
+ assert(!attempts&&!writes);
+ legacyOutbox.drain(MQTT_Client,mqttConnect,now,false);
+ legacyOutbox.drain(MQTT_Client,mqttConnect,now+29999,false);
+ assert(attempts==1&&!writes);
+ online=true;
+ legacyOutbox.drain(MQTT_Client,mqttConnect,now+30000,false);
+ assert(writes==5);
  for(int i=0;i<5;++i)assert(published[i]==1&&decodedCount[i]==1&&polled[i]);
  // Never count a mere reply identity: reject bad length, checksum, opcode,
  // terminator, frequency divisor, other PAN/cluster/endpoint, stale and unknown UID.

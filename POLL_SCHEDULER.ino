@@ -20,8 +20,8 @@ uint32_t pollingMinimumSeconds() {
   for (uint8_t i = 0; i < YC600_MAX_NUMBER_OF_INVERTERS; ++i) {
     if (strcmp(Inv_Prop[i].invID, "0000") != 0) ++configured;
   }
-  // Each receive window is bounded to 3.2 seconds. This floor prevents a
-  // failed fleet round from immediately overlapping the next one.
+  // This is a minimum start interval. Retries and firmware queries can
+  // extend a round beyond it. Only one round runs at a time.
   uint32_t fleetMinimum = (uint32_t)configured * 3U;
   return fleetMinimum > 5UL ? fleetMinimum : 5UL;
 }

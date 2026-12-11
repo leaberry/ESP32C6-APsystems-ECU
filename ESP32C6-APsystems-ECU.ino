@@ -79,20 +79,12 @@ void setup() {
   Update_Log(1, "boot up");
 
   // ****************** mqtt init *********************
+  espClient.setConnectionTimeout(2000);
+  MQTT_Client.setSocketTimeout(2);
   MQTT_Client.setKeepAlive(150);
   MQTT_Client.setServer(Mqtt_Broker, atoi(Mqtt_Port));
   MQTT_Client.setBufferSize(640); //to avoid freeze ups
   MQTT_Client.setCallback ( MQTT_Receive_Callback ) ;
-
-  if ( Mqtt_Format != 0 )
-  {
-       Serial.println(F("setup: mqtt configure"));
-       mqttConnect(); // mqtt connect
-  }
-  else
-  {
-       Update_Log(3, "not enabled");
-  }
 
   initWebSocket();
 
@@ -201,7 +193,10 @@ void loop() {
        // before each transmission the connection is tested
        // so we don't do this in the loop
        { StateLock lock(stateMutex); haLoop(); }
-       if(Mqtt_Format != 0 ) MQTT_Client.loop(); //looks for incoming messages
+       if (Mqtt_Format) {
+         StateLock lock(stateMutex);
+         MQTT_Client.loop();
+       }
 
   //*********************************************************************
   //             send null data at midnight
@@ -229,6 +224,8 @@ void loop() {
     dispatchCommands();
     pollSchedulerLoop();
     ssPublishSnapshot(false);
+    if (Mqtt_Format && !operations.busy())
+      legacyOutbox.drain(MQTT_Client, mqttConnect, millis(), pollingRoundInProgress());
   }
 
    consoleTransportLoop();

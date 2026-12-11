@@ -1,51 +1,22 @@
-bool mqttConnect() {   // 
-/* this function checks if we are connected to the broker, if not connect anyway */  
-    if( MQTT_Client.connected() ) {
-    consoleOut("mqtt was connected");
-    return true;
-    }
-    // we are here because w'r not connected. Signal with the LED
-    ledblink(2,70);
-
-    if (Mqtt_Port[0] == '\0' ) strcpy(Mqtt_Port, "1883");   // just in case ....
-    uint8_t retry = 3;
-    
-    //String Clientid = getChipId(false); 
-
-    while (!MQTT_Client.connected()) {
-
-      if ( MQTT_Client.connect( getChipId(false).c_str(), Mqtt_Username, Mqtt_Password) )
-      {
-         //connected, so subscribe to inTopic (not for thingspeak)
-        if(Mqtt_Format != 5 ) {
-        String clientid = getChipId(false) + "/in"; 
-        if(  MQTT_Client.subscribe ( clientid.c_str() ) ) {
-        //if(  MQTT_Client.subscribe ( Mqtt_inTopic ) ) { 
-               //if(diagNose) ws.textAll("subscribed to " + String(Mqtt_inTopic ));
-               consoleOut("subscribed to " + clientid);
-           }
-        }
-         consoleOut(F("mqtt connected"));
-         Update_Log(3, "connected");
-      
-       return true;
-
-    } else {
-        //String term = "connection failed state: " + String(MQTT_Client.state());
-        Update_Log(3, "failed");
-        if (!--retry) break; // stop when tried 3 times
-        delay(500);
-    }
+bool mqttConnect() {
+  if (MQTT_Client.connected()) return true;
+  if (!MQTT_Client.connect(getChipId(false).c_str(), Mqtt_Username, Mqtt_Password)) {
+    Update_Log(3, "failed");
+    consoleOut(F("mqtt connection failed"));
+    return false;
   }
-  // if we are here , no connection was made.
-
-  consoleOut(F("mqtt connection failed"));
-  return false;
+  if (Mqtt_Format != 5) {
+    String input = getChipId(false) + "/in";
+    if (!MQTT_Client.subscribe(input.c_str())) {
+      MQTT_Client.disconnect();
+      Update_Log(3, "subscription failed");
+      return false;
+    }
+    consoleOut("subscribed to " + input);
+  }
+  Update_Log(3, "connected");
+  return true;
 }
-
-// *************************************************************************
-//                   process received mqtt
-// *************************************************************************
 
 void MQTT_Receive_Callback(char *topic, byte *payload, unsigned int length)
 {
