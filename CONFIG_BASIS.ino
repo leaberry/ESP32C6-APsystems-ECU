@@ -13,7 +13,7 @@ void zendPageBasis(AsyncWebServerRequest *request) {
   page += F("<form class=\"form-card\" method=\"post\" action=\"/settings/save\"><div class=\"form-grid\">");
   page += F("<div class=\"field full\"><label for=\"ecuid\">ECU identifier</label><input id=\"ecuid\" name=\"ecuid\" maxlength=\"12\" minlength=\"12\" pattern=\"[0-9A-Fa-f]{12}\" value=\"");
   page += webEscape(ECU_ID);
-  page += F("\" required><span class=\"help\"><strong>Do not change this unless you know exactly what you are doing.</strong> Changing the ECU_ID requires re-pairing all inverters. It also changes the installation identity used in MQTT, Home Assistant and other reporting systems, which can create new devices and split reporting history. Keep the current value for normal use; restore the original settings backup when replacing an ECU.</span></div>");
+  page += F("\" required><span class=\"help\"><strong>Do not change this unless you know exactly what you are doing.</strong> Changing the ECU_ID restarts the ECU and requires re-pairing all inverters. It also changes the installation identity used in MQTT, Home Assistant and other reporting systems, which can create new devices and split reporting history. Keep the current value for normal use; restore the original settings backup when replacing an ECU.</span></div>");
   page += F("<div class=\"field full\"><div class=\"alert\"><strong>Two account levels</strong><br>The <code>admin</code> account can change settings, control inverters, install firmware and manage history. The <code>user</code> account can only view dashboards, inverter details, energy history and data APIs. Use different passwords for the two accounts.</div></div>");
   page += F("<div class=\"field full\"><h2>Administrator account</h2><span class=\"help\">Changing this password signs out existing diagnostic WebSocket sessions. Your browser will ask you to sign in again as <code>admin</code>.</span></div>");
   page += F("<div class=\"field\"><label for=\"currentadminpw\">Current administrator password</label><input id=\"currentadminpw\" name=\"currentadminpw\" type=\"password\" maxlength=\"32\" autocomplete=\"current-password\" placeholder=\"Required only when changing it\"></div>");
@@ -108,11 +108,20 @@ void handleBasisSave(AsyncWebServerRequest *request) {
   basis["sunspecEnabled"] = request->hasParam("sunspec", true);
   basis["flightRecorderEnabled"] = request->hasParam("flightrecorder", true);
   wifi["pswd"] = effectiveAdminPassword;
+  if (id != String(ECU_ID)) {
+    // The active PAN, MQTT topics and checkpoint contents share one boot identity.
+    if (!stageConfigPair(basis, wifi)) {
+      request->send(500, "text/plain", "Could not stage the ECU identifier change.");
+      return;
+    }
+    request->send(200, "text/plain", "Settings staged. The new ECU identifier takes effect after restart.");
+    identityRestartPending = true;
+    return;
+  }
   if (!saveConfigPair(basis, wifi)) {
     request->send(500, "text/plain", "Settings save incomplete. Check storage and restart to retry pending changes.");
     return;
   }
-  strlcpy(ECU_ID, id.c_str(), sizeof(ECU_ID));
   if (!newUserPassword.isEmpty()) strlcpy(userPwd, newUserPassword.c_str(), sizeof(userPwd));
   bool administratorChanged = !newAdminPassword.isEmpty();
   if (administratorChanged) strlcpy(pswd, newAdminPassword.c_str(), sizeof(pswd));

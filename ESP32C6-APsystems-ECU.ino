@@ -122,6 +122,11 @@ void setup() {
 //*                         LOOP
 //*****************************************************************************
 void loop() {
+  if (identityRestartPending) {
+    delay(1000);
+    ESP.restart();
+    return;
+  }
   ecuTimeLoop(); // Apply DST and update solar windows before day/night decisions.
 
 // ***************************************************************************

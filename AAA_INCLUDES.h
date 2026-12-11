@@ -161,6 +161,7 @@ int testCounter = 0;
 
 //  byte mDay = 0;
 //  String  maan = "";
+  volatile bool identityRestartPending = false;
   uint8_t actionFlag = 0;
   uint8_t midnightFlag = 0;
  // variables wificonfig

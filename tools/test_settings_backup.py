@@ -238,6 +238,16 @@ int main(){
    assert(recoverFile("/profile") && files["/profile"]=="prior");
  }
  files.clear(); mutations=0;
+ JsonDocument candidate, access;
+ candidate["ECU_ID"]="987654321ABC";
+ access["pswd"]="password";
+ files["/basisconfig.json"]="original";
+ assert(stageConfigPair(candidate, access));
+ assert(files.at("/basisconfig.json")=="original" && !strcmp(ECU_ID,"123456789ABC"));
+ assert(!stageConfigPair(candidate,access));
+ assert(finishConfigSave());
+ assert(files.at("/basisconfig.json").find("987654321ABC")!=std::string::npos);
+ assert(finishConfigSave());
  JsonDocument base, wifi;
  base["field"]="new"; wifi["password"]="pass";
  for(int failure=1;failure<=12;failure++){

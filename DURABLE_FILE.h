@@ -55,9 +55,13 @@ inline bool finishConfigSave() {
          SPIFFS.remove(path);
 }
 
-inline bool saveConfigPair(const JsonDocument &basis, const JsonDocument &wifi) {
+inline bool stageConfigPair(const JsonDocument &basis, const JsonDocument &wifi) {
   if (basis.overflowed() || wifi.overflowed() || SPIFFS.exists("/config.pending")) return false;
   JsonDocument change;
   return change["basis"].set(basis) && change["wifi"].set(wifi) &&
-         replaceJson("/config.pending", change) && finishConfigSave();
+         replaceJson("/config.pending", change);
+}
+
+inline bool saveConfigPair(const JsonDocument &basis, const JsonDocument &wifi) {
+  return stageConfigPair(basis, wifi) && finishConfigSave();
 }
