@@ -15,11 +15,28 @@ follow **local midnight**. A restart loses graph samples since the last UTC
 boundary, even if you saved today's energy total. Neither ECU backup includes
 graphs or the switch that enables them.
 
-Each graph belongs to an ordered list of inverter serial numbers. Reordering
-or changing the list hides incompatible graphs. The next nightly batch removes
-those files. Graphs made with older firmware used short radio addresses, so
-they also disappear after this upgrade. Pairing the same serial with a new
-radio address no longer changes graph ownership.
+## Upgrading with saved graphs
+
+Leave detailed history enabled. Keep the same inverter order and radio
+addresses through the upgrade. Once the clock has synced, open **Menu >
+Energy history**, choose **Last 30 days** and check **All inverters** and
+each individual inverter. You can see saved days immediately. The chart
+covers a rolling 30 days, so the oldest day may appear only in part.
+
+Earlier versions identified inverters by their short radio addresses.
+The ECU checks the ordered list of addresses against each saved day. At
+midnight UTC it converts matching files to use the current serial numbers.
+The conversion preserves readings, gaps and sample counts. The usual
+[age limits](#sample-intervals) still apply. If space runs low, the ECU
+keeps the original file and tries again at the next nightly save.
+
+If you see a warning about hidden graphs, check the inverter list against
+your original settings. Old files cannot distinguish a replacement that
+reused the same radio address. Avoid changing or re-pairing inverters
+until conversion finishes. An administrator can check
+`/api/graph` for `legacy_days` awaiting conversion and `hidden_days` that
+do not match. Hidden days age out normally. After conversion, changing
+the radio address of the same inverter leaves its graphs visible.
 
 To reclaim the space, choose **Turn off & clear detailed history** and confirm
 with **Turn off and clear**. Daily energy records, hourly totals, Modbus and

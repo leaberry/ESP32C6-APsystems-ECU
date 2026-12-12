@@ -210,7 +210,9 @@ Changing that map requires backups and a fresh installation followed by restore.
 
 First download both backups above. Keep them if you plan to go back to an
 older release. See the [history format warning](#restore-settings-or-production-data)
-before downgrading. Earlier graph files will also be hidden after the upgrade.
+before downgrading. Keep the inverter list and radio addresses
+unchanged during the upgrade. [Detailed power graphs](POWER-GRAPHS.md#upgrading-with-saved-graphs)
+from earlier releases appear automatically when the list matches.
 
 For USB upgrades, save today's total just before flashing. The OTA page offers
 the automatic save described below.

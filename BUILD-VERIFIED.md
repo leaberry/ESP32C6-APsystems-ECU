@@ -7,7 +7,7 @@ entries below describe the build tested at the time.
 
 | Feature or release | Evidence |
 |---|---|
-| v1.5.0 | [Local images and upgrade checks](#v150-local-build-2026-12-11) |
+| v1.5.0 | [Graph migration](#graph-migration-2026-12-12) and [first local images](#v150-local-build-2026-12-11) |
 | Local review branch based on v1.4.21 | [Storage, commands, telemetry and documentation](#local-review-branch-2026-12-11) |
 | v1.4.21 | [Retained MQTT data](#retained-mqtt-checkpoint-recovery-and-diagnostics-2026-11-18) and [graph file handling](#missing-graph-files-and-spiffs-directory-fallback-2026-11-16) |
 | v1.4.20 and QT2 | [Daylight report](#qt2-daytime-reporter-verification-2026-10-27) and [DC calibration](#qt2-dc-calibration-fixtures-2026-10-25) |
@@ -15,6 +15,20 @@ entries below describe the build tested at the time.
 | Polling and logging | [YC600 and QS1](#issue-24-yc600qs1-checksum-regression-2026-09-22) and [flight recorder](#integrated-recorder-and-clear-logs-action-2026-09-21) |
 | v1.4.14 | [Issue 17](#issue-17-reporter-verification-2026-09-16-v1414) and [issue 11](#issue-11-reporter-verification-2026-09-13-v1414) |
 | Setup and recovery | [Settings restore](#settings-backup-and-restore-2026-09-12), [ECU identity](#guarded-ecu-identity-generation-2026-09-12) and [live hardware](#live-hardware-evidence) |
+
+## Graph migration (2026-12-12)
+
+Both layouts compiled with ESP32 core 3.3.8. The revised 8 MB application
+is 1,684,432 bytes and uses 119,048 bytes of static globals, 16 more than
+the first build. Its SHA-256 is
+`4babbf4ba32cf6985d6865daf2feb47e31a05b05c38a63888c598d8f573c14d9`.
+
+All 34 Python and 10 JavaScript suites passed. The graph adapter also
+passed AddressSanitizer and UndefinedBehaviorSanitizer. A 30-day fixture
+exercised legacy reads, nightly conversion, normal aging and repeat runs.
+The tests simulated low RAM, a full partition, a failed write, a failed
+rename, corruption and changed inverter identities. They cannot establish
+physical power-loss behavior on SPIFFS.
 
 ## v1.5.0 local build (2026-12-11)
 

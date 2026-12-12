@@ -9,8 +9,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <strings.h>
 #include <initializer_list>
 #else
+extern "C" int strcasecmp(const char*,const char*);
 extern "C" int snprintf(char *, size_t, const char *, ...);
 namespace std {
 template<class T> class initializer_list {
@@ -86,9 +88,9 @@ uint32_t ecuUtcNow(){return clockUtc;}
 static bool timeRetrieved=true;
 static bool fleetActive=false;
 bool pollingRoundInProgress(){return fleetActive;}
-static uint8_t inverterCount=2;
+static int inverterCount=2;
 static uint32_t pollIntervalSeconds=60;
-struct {char invSerial[13];} Inv_Prop[9]={{"123456789012"},{"123456789013"}};
+struct {char invSerial[13];char invID[5];} Inv_Prop[9]={{"123456789012","12AB"},{"123456789013","34CD"}};
 struct {float pw_total;} Inv_Data[9];
 bool isfinite(float p){return __builtin_isfinite(p);}
 long lroundf(float p){return (long)(p+0.5f);}
@@ -303,6 +305,73 @@ extern "C" int testGraphHistory() {
   graphSendFile(&download);CHECK(download.status==200&&SPIFFS.exists(graphPath(20743))&&writeCalls==writes);
   CHECK(graphDiskBytes()==51912);
   graphPending=0;graphLoop();CHECK(graphDiskBytes()==0&&!graphValidationFailure.count);
+  // Replay a full v1.4.21 archive. The old ID is CRC32 of little-endian
+  // int(2) followed by "12AB34CD", computed independently with zlib.
+  constexpr uint32_t legacy = 0x6c5beec4;
+  CHECK(graphLegacyBound && graphLegacyId == legacy);
+  CHECK(!graphValidId("0000",4) && !graphValidId("12X4",4));
+  Inv_Prop[1] = Inv_Prop[0];
+  CHECK(!graphBindLegacy());
+  Inv_Prop[1] = {"123456789013","34CD"};
+  clockUtc=25000*86400U;pollIntervalSeconds=60;graphPending=1;graphLoop();
+  for (int day=0;day<30;++day) {
+    Inv_Data[0].pw_total=0;Inv_Data[1].pw_total=day+100;
+    graphRecord(0);graphRecord(1);
+    clockUtc+=60;Inv_Data[1].pw_total=day+200;graphRecord(1);
+    clockUtc=(25001+day)*86400U;graphLoop();
+  }
+  CHECK(graphDiskBytes()==145872);
+  uint32_t payload[30];
+  for (int i=0;i<30;++i) {
+    index=SPIFFS.find(graphPath(25000+i));CHECK(index>=0);
+    auto &e=entries[index];
+    memcpy(&h,e.data,sizeof(h));h.identity=legacy;
+    payload[i]=crcUpdate(UINT32_MAX,e.data+sizeof(h),e.size-sizeof(h));
+    h.crc=~crcUpdate(crcUpdate(UINT32_MAX,&h,offsetof(Header,crc)),e.data+sizeof(h),e.size-sizeof(h));
+    memcpy(e.data,&h,sizeof(h));
+  }
+  writes=writeCalls;graphBegin();
+  for (int i=0;i<30;++i) {
+    dayRequest.param.text=String(25000+i);graphSendDay(&dayRequest);
+    CHECK(dayRequest.status==200);
+  }
+  CHECK(writeCalls==writes);
+  Inv_Prop[1].invSerial[0]='9';graphSendDay(&dayRequest);CHECK(dayRequest.status==404);
+  Inv_Prop[1].invSerial[0]='1';
+  // A failed copy, a full partition, and an interrupted switch preserve the source.
+  f=SPIFFS.open(graphPath(25029),"r");CHECK(graphValidate(f,h));
+  writeLimit=3;CHECK(!graphSaveDay(h,&f,h.step));writeLimit=-1;
+  f=SPIFFS.open(graphPath(25029),"r");CHECK(graphValidate(f,h)&&h.identity==legacy);
+  externalBytes=SPIFFS.totalBytes();CHECK(!graphSaveDay(h,&f,h.step));externalBytes=0;f.close();
+  f=SPIFFS.open(graphPath(25029),"r");CHECK(graphValidate(f,h));
+  renameFailure=renameCalls+2;CHECK(!graphSaveDay(h,&f,h.step));renameFailure=0;
+  CHECK(graphRecover());graphSendDay(&dayRequest);CHECK(dayRequest.status==200);
+  index=SPIFFS.find(graphPath(25029));entries[index].data[sizeof(Header)]^=1;
+  graphSendDay(&dayRequest);CHECK(dayRequest.status==404);
+  entries[index].data[sizeof(Header)]^=1;
+  // One normal expiry, two normal resolution transitions, and a new day.
+  // Migration still runs when the heap is too low for tomorrow's RAM array.
+  graphRecord(0);graphRecord(1);ESP.freeHeap=1000;clockUtc+=86400;graphLoop();
+  CHECK(!graphRam && graphDiskBytes()==145872);ESP.freeHeap=200000;
+  CHECK(!SPIFFS.exists(graphPath(25000)));
+  for (int i=1;i<30;++i) {
+    f=SPIFFS.open(graphPath(25000+i),"r");
+    CHECK(graphValidate(f,h)&&h.identity==graphIdentity()&&h.step==retentionStep(31-i,60));
+    CHECK(graphReadRow(f,h.step,row)&&row[0].watts==0&&row[2].weight==0);
+    CHECK(row[1].watts==(h.step==60?100:150)+i && row[1].weight==(h.step==60?1:2));
+    f.close();
+    if (i==20||i==27) continue;
+    auto &e=entries[SPIFFS.find(graphPath(25000+i))];
+    CHECK(crcUpdate(UINT32_MAX,e.data+sizeof(h),e.size-sizeof(h))==payload[i]);
+  }
+  // A second rollover only rewrites the two normally aging files.
+  const int renames=renameCalls;clockUtc+=86400;graphLoop();CHECK(renameCalls==renames+4);
+  Inv_Prop[1].invID[0]='5';graphBegin();graphSendDay(&dayRequest);CHECK(dayRequest.status==200);
+  CHECK(!graphMatches(legacy));
+  Inv_Prop[1].invSerial[0]='9';graphSendDay(&dayRequest);CHECK(dayRequest.status==404);
+  clockUtc+=86400;graphLoop();
+  f=SPIFFS.open(graphPath(25029),"r");CHECK(graphValidate(f,h)&&h.identity!=graphIdentity());f.close();
+  graphPending=0;graphLoop();
   return 0;
 }
 #ifndef GRAPH_FREESTANDING_TEST

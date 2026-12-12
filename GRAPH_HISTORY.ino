@@ -40,6 +40,42 @@ static uint32_t graphIdentity() {
   return ~crc;
 }
 
+// Older GPH1 files used the ordered short addresses. Bind that list to the
+// serials present at startup so editing a slot cannot transfer its history.
+static uint32_t graphLegacyId, graphLegacyOwner;
+static bool graphLegacyBound;
+
+static bool graphValidId(const char *id, size_t length) {
+  bool nonzero = false;
+  for (size_t i = 0; i < length; ++i) {
+    const char c = id[i];
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+    if (c != '0') nonzero = true;
+  }
+  return nonzero && !id[length];
+}
+
+static bool graphBindLegacy() {
+  if (!inverterCount || inverterCount > 9) return false;
+  uint32_t crc = graphHistory::crcUpdate(UINT32_MAX, &inverterCount, sizeof(inverterCount));
+  for (int i = 0; i < inverterCount; ++i) {
+    const char *id = Inv_Prop[i].invID;
+    const char *serial = Inv_Prop[i].invSerial;
+    if (!graphValidId(id, 4) || !strcasecmp(id, "FFFF") || !graphValidId(serial, 12)) return false;
+    for (int j = 0; j < i; ++j)
+      if (!strcasecmp(id, Inv_Prop[j].invID) || !strcasecmp(serial, Inv_Prop[j].invSerial)) return false;
+    crc = graphHistory::crcUpdate(crc, id, 4);
+  }
+  graphLegacyId = ~crc;
+  graphLegacyOwner = graphIdentity();
+  return true;
+}
+
+static bool graphMatches(uint32_t id) {
+  const uint32_t owner = graphIdentity();
+  return id == owner || (graphLegacyBound && owner == graphLegacyOwner && id == graphLegacyId);
+}
+
 static bool graphReadHeader(File &file, graphHistory::Header &h) {
   return file && file.read(reinterpret_cast<uint8_t *>(&h), sizeof(h)) == sizeof(h) &&
       graphHistory::validHeader(h, file.size());
@@ -185,6 +221,7 @@ static bool graphSaveDay(graphHistory::Header source, File *input, uint32_t step
     }
   }
   graphHistory::Header output = source;
+  if (input && graphMatches(source.identity)) output.identity = graphIdentity();
   output.step = step; output.count = graphHistory::countFor(step); output.crc = 0;
   if (!graphRoom(graphHistory::fileBytes(step))) {
     graphProblem = "History save skipped: storage reserve reached. Existing history is safe.";
@@ -194,8 +231,26 @@ static bool graphSaveDay(graphHistory::Header source, File *input, uint32_t step
   if (!file) { graphProblem = "Cannot create history file."; return false; }
   bool ok = file.write(reinterpret_cast<const uint8_t *>(&output), sizeof(output)) == sizeof(output);
   uint32_t crc = graphHistory::crcUpdate(UINT32_MAX, &output, offsetof(graphHistory::Header, crc));
+  // An identity-only conversion copies the encoded rows verbatim, including
+  // sample weights. Recheck the source CRC as we copy to catch a second-read error.
+  const bool copy = input && step == source.step;
+  if (copy) {
+    uint8_t buffer[256];
+    uint32_t original = graphHistory::crcUpdate(UINT32_MAX, &source, offsetof(graphHistory::Header, crc));
+    size_t left = graphHistory::fileBytes(step) - sizeof(source);
+    while (ok && left) {
+      const size_t n = left < sizeof(buffer) ? left : sizeof(buffer);
+      ok = input->read(buffer, n) == n && file.write(buffer, n) == n;
+      if (!ok) break;
+      original = graphHistory::crcUpdate(original, buffer, n);
+      crc = graphHistory::crcUpdate(crc, buffer, n);
+      left -= n;
+      yield();
+    }
+    ok = ok && ~original == source.crc;
+  }
   uint32_t next = 0;
-  for (uint32_t bucket = 0; ok && bucket < output.count; ++bucket) {
+  for (uint32_t bucket = 0; !copy && ok && bucket < output.count; ++bucket) {
     uint32_t sums[9] = {}, weights[9] = {};
     while (next < source.count && (next * source.step) / step == bucket) {
       graphHistory::Cell row[9];
@@ -255,6 +310,7 @@ static void graphStartDay(uint32_t day) {
 }
 
 void graphBegin() {
+  graphLegacyBound = graphBindLegacy();
   graphMutex = xSemaphoreCreateMutex();
   if (!graphMutex) return;
   xSemaphoreTake(graphMutex, portMAX_DELAY);
@@ -300,6 +356,7 @@ void graphLoop() {
         graphProblem = "";
         if (graphRecover()) {
           bool storageReady = true;
+          uint32_t pendingMigration = 0;
           // Expire files first, before allocating any temporary replacement.
           for (uint8_t slot = 0; slot < 31; ++slot) {
             const String path = graphPath(slot);
@@ -312,7 +369,7 @@ void graphLoop() {
             }
             if (h.day > day) continue; // clock moved back: never overwrite future days
             const uint32_t age = day - h.day;
-            if (age > 30 || h.identity != graphIdentity()) {
+            if (age > 30) {
               input.close();
               if (!SPIFFS.remove(path)) graphProblem = "Could not expire an old history day.";
               continue;
@@ -321,14 +378,29 @@ void graphLoop() {
           for (uint8_t age = 30; age > 0; --age) {
             File input = graphOpenRead(graphPath(day - age));
             graphHistory::Header h = {};
-            if (!graphValidate(input, h) || h.day != day - age || h.identity != graphIdentity()) continue;
+            if (!graphValidate(input, h) || h.day != day - age) continue;
             const uint32_t step = graphHistory::retentionStep(age, h.step);
-            if (step > h.step && !graphSaveDay(h, &input, step)) { storageReady = false; break; }
+            // Keep the normal retention schedule even for hidden days. Never
+            // relabel those days. A failed conversion leaves the original readable.
+            const bool migrate = h.identity != graphIdentity() && graphMatches(h.identity);
+            if (step == h.step && migrate) pendingMigration |= 1UL << age;
+            if (step > h.step && !graphSaveDay(h, &input, step)) {
+              storageReady = false;
+              break;
+            }
           }
           if (storageReady && graphRam && graphRamHasSamples && day - graphRamHeader.day <= 30 &&
               graphRamHeader.identity == graphIdentity())
-            graphSaveDay(graphRamHeader, nullptr,
-                         graphHistory::retentionStep(day - graphRamHeader.day, graphRamHeader.step));
+            storageReady = graphSaveDay(graphRamHeader, nullptr,
+                graphHistory::retentionStep(day - graphRamHeader.day, graphRamHeader.step));
+          // Save yesterday before spending flash space on optional replacements.
+          for (uint8_t age = 1; storageReady && age <= 30; ++age) {
+            if (!(pendingMigration & (1UL << age))) continue;
+            File input = graphOpenRead(graphPath(day - age));
+            graphHistory::Header h = {};
+            if (graphValidate(input, h) && h.day == day - age && graphMatches(h.identity))
+              storageReady = graphSaveDay(h, &input, h.step);
+          }
         } else graphProblem = "History recovery failed; no new data written.";
         graphStartDay(day);
       } else if (graphRamHeader.identity != graphIdentity()) {
@@ -390,6 +462,7 @@ void graphSendStatus(AsyncWebServerRequest *request) {
   for (uint8_t i = 0; i < inverterCount; ++i) names.add(String("Inverter ") + String(i + 1));
   JsonArray days = doc["days"].to<JsonArray>();
   const uint32_t today = static_cast<uint32_t>(ecuUtcNow()) / 86400;
+  unsigned legacy = 0, hidden = 0;
   if (graphEnabled) for (uint8_t age = 0; age <= 30 && today >= age; ++age) {
     const uint32_t day = today - age;
     graphHistory::Header h = {};
@@ -404,10 +477,15 @@ void graphSendStatus(AsyncWebServerRequest *request) {
         }
       }
     }
-    if (h.day != day || h.identity != graphIdentity()) continue;
+    if (h.day != day) continue;
+    if (!graphMatches(h.identity)) { ++hidden; continue; }
+    if (h.identity != graphIdentity()) ++legacy;
     JsonObject entry = days.add<JsonObject>(); entry["day"] = day; entry["step"] = h.step;
   }
-  doc["problem"] = graphProblem;
+  doc["legacy_days"] = legacy;
+  doc["hidden_days"] = hidden;
+  doc["problem"] = !graphProblem[0] && hidden ?
+      "Some graphs are hidden because the inverter list does not match." : graphProblem;
   if (graphValidationFailure.count) {
     JsonObject failure = doc["validation_failure"].to<JsonObject>();
     failure["file"] = graphValidationFailure.file; failure["reason"] = graphValidationFailure.reason;
@@ -441,7 +519,7 @@ void graphSendDay(AsyncWebServerRequest *request) {
       xSemaphoreGive(graphMutex); request->send(404, "text/plain", "History day missing or unreadable"); return;
     }
   }
-  if (h.day != day || h.identity != graphIdentity()) {
+  if (h.day != day || !graphMatches(h.identity)) {
     xSemaphoreGive(graphMutex); request->send(404, "text/plain", "History day missing or damaged"); return;
   }
   // At most 1440 values for one source. No giant all-inverter JSON document.
