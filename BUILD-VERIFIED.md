@@ -7,6 +7,7 @@ entries below describe the build tested at the time.
 
 | Feature or release | Evidence |
 |---|---|
+| v1.5.0 | [Local images and upgrade checks](#v150-local-build-2026-12-11) |
 | Local review branch based on v1.4.21 | [Storage, commands, telemetry and documentation](#local-review-branch-2026-12-11) |
 | v1.4.21 | [Retained MQTT data](#retained-mqtt-checkpoint-recovery-and-diagnostics-2026-11-18) and [graph file handling](#missing-graph-files-and-spiffs-directory-fallback-2026-11-16) |
 | v1.4.20 and QT2 | [Daylight report](#qt2-daytime-reporter-verification-2026-10-27) and [DC calibration](#qt2-dc-calibration-fixtures-2026-10-25) |
@@ -15,9 +16,27 @@ entries below describe the build tested at the time.
 | v1.4.14 | [Issue 17](#issue-17-reporter-verification-2026-09-16-v1414) and [issue 11](#issue-11-reporter-verification-2026-09-13-v1414) |
 | Setup and recovery | [Settings restore](#settings-backup-and-restore-2026-09-12), [ECU identity](#guarded-ecu-identity-generation-2026-09-12) and [live hardware](#live-hardware-evidence) |
 
+## v1.5.0 local build (2026-12-11)
+
+The release build uses the reviewed firmware at `2cc762c` with the version
+and stylesheet URLs updated to 1.5.0. All 34 Python checks and 10 JavaScript
+checks passed. Both named layouts compiled with ESP32 core 3.3.8. Each
+application occupied 1,683,296 bytes on disk and used 119,032 bytes of
+static globals. Both generated partition tables matched the corresponding
+v1.4.21 release files byte for byte.
+
+The 8 MB image contains `ESP32C6-ECU_v1_5_0`. It fits both 3 MiB OTA slots.
+Espressif's image inspection verified the chip, flash size, checksum and
+validation hash. The embedded ELF hash matches the saved debug file.
+The local 8 MB application SHA-256 is
+`afa58ec6ef729a86a8054905c574dbc175825436634f8dc667abbe8003c9813e`.
+
+These checks cover the local files only. No controller was contacted or
+flashed. See the [upgrade notes](release-notes/v1.5.0.md) before testing.
+
 ## Local review branch (2026-12-11)
 
-This branch starts at `fe8f37d`. It keeps the v1.4.21 version string. Use the
+The review build at `2cc762c` kept the v1.4.21 version string. Use the
 Git commit to distinguish it from the published release.
 
 All 34 Python checks and 10 JavaScript checks passed locally. Host tests

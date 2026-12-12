@@ -31,7 +31,7 @@
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include "PSACrypto.h"
-#define VERSION  "ESP32C6-ECU_v1_4_21"
+#define VERSION  "ESP32C6-ECU_v1_5_0"
 
 #include <TimeLib.h>
 #include <time.h>
