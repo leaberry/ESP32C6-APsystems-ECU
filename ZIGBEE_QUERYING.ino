@@ -1,14 +1,11 @@
 void querying(int which) {
     if (!inverterSupportsThrottle(which)) return;
-    //polled[which]=false; //nothing is displayed on webpage
 
     consoleOut("query inverter " + String(which));
     char queryCommand[65] = {0};
     char ecu_id_reverse[13];
     ECU_REVERSE().toCharArray(ecu_id_reverse, 13);    
-    //                                            2401  1414060000100F13  FBFB06DE000000000000E4FEFE
     snprintf(queryCommand, sizeof(queryCommand), "2401%s1414060001000F13%sFBFB06DE000000000000E4FEFE", Inv_Prop[which].invID, ecu_id_reverse);
-    // put in the CRC at the end of the command done in sendZigbee
     consoleOut("raw queryCommand :" + String(queryCommand));
     
     if(zigbeeUp != 1) 
@@ -19,15 +16,10 @@ void querying(int which) {
     
     empty_serial2();
     if (!sendZB(queryCommand)) return;
-
-    // decodeQueryAnswer will read and analyze the answer   
     errorCode = decodeQueryAnswer(which);     
     switch( errorCode )
     {
         case 0:
-                 //polled[which] = true;
-                 //yield();
-                 //mqttPoll(which); //
                  yield();
                  break;
         default:
@@ -39,15 +31,13 @@ void querying(int which) {
 // ******************************************************************
 //                    decode query zigbee answer
 // ******************************************************************
-int decodeQueryAnswer(int welke)
+int decodeQueryAnswer(int slot)
 {
-    if (!inverterSupportsThrottle(welke)) return 15;
+    if (!inverterSupportsThrottle(slot)) return 15;
     char messageToDecode[CC2530_MAX_SERIAL_BUFFER_SIZE] = {0};
       char s_d[CC2530_MAX_SERIAL_BUFFER_SIZE] = {0};
-    uint8_t Message_begin_offset = 0;    
     char *payload;
-    int fault=0; 
-    consoleOut("decoding inverter " + String(welke));
+    consoleOut("decoding inverter " + String(slot));
     // Control acknowledgments may arrive before the fragmented limit readback.
     // Bound both time and frame count, and never interpret an ACK as a limit.
     const uint32_t started = millis();
@@ -57,7 +47,7 @@ int decodeQueryAnswer(int welke)
       if (!strstr(messageToDecode, "4481")) continue;
       payload = split(messageToDecode, "FBFB");
       if (!payload) continue;
-      const bool ds3 = Inv_Prop[welke].invType == 2;
+      const bool ds3 = Inv_Prop[slot].invType == 2;
       const size_t payloadChars = strlen(payload);
       // DS3 page-B replies use command DD / page DE. The following metadata
       // varies (captured 01 00 and 01 04); it is not a reply signature.
@@ -94,17 +84,9 @@ int decodeQueryAnswer(int welke)
       } else if (payloadChars < 14 || !strstr(payload, "FEFE")) return 15;
       consoleOut("payload " + String(payload));
 
-    // we must handle the DS3 and YC600 differently 
-    
-    if(Inv_Prop[welke].invType != 2) {
-    // for test we give payload a content
-    consoleOut("decoding a YC600 / QS1 ");
-    // we know the tail is
-    //FBFB4DDE041105440FE5020F32B003CF05440FE5020F32B0066604CC0EA3A804D70214050C100FD80ED07A0F32B0056A054F0>
-    //FE480068ACE8ACE000130103030190604001D1B153B6600000000FEFE3A100E5D
-    // the powervalue is right behind 2B66
-    char target[5] = {"3B66"};
-
+    if (!ds3) {
+    // YC600 and QS1 encode the limit in the two bytes before 3B66.
+    const char *target = "3B66";
     char *ptr = strstr(payload, target); // find "3B66"
     if (ptr != NULL && ptr - payload >= 4) {
         char before[5];
@@ -112,40 +94,27 @@ int decodeQueryAnswer(int welke)
         before[4] = '\0';
         for (int i = 0; i < 4; ++i) if (!isxdigit((unsigned char)before[i])) return 15;
         int decimalValue = (int)strtol(before, NULL, 16) / 28.89; // convert from hex string to int
-        //we must compare decimalValue with maxPower
-        // so we have calculate it back with the calibrateFactor
-        int programmedVal = decimalValue - Inv_Prop[welke].calib;
-        //double result = decimalValue / 28.89;
+        int programmedVal = decimalValue - Inv_Prop[slot].calib;
         consoleOut("power value YC600 = " + String(decimalValue));
-        // this should match with the set throttle value which is
-        consoleOut("desiredThrottle[welke] = " + String(desiredThrottle[welke]));
+        consoleOut("desiredThrottle[slot] = " + String(desiredThrottle[slot]));
         
-        if(abs(desiredThrottle[welke] - programmedVal) > 2) return 16;
+        if(abs(desiredThrottle[slot] - programmedVal) > 2) return 16;
         } else {
         consoleOut("0x3B66 not found or not enough characters before it.");
         return 15;
        }
-    }  else {// end if(invType != 2)
-    
-    // this is ds3
-    consoleOut("decoding a DS3 ");
-    //the payload looks like FBFB5CDDDE010426E20013BA14B413EC000A032000500003DD03A403200003E80000000000640003DD03A503350304012C060D03FF045F0E93140E3204890258001374136F125C0014032007D023A6031401BF03D9FFFFFFFFFFFF23A6C8FF1C01FEFEA2F6734E  
-    // for test we give payload a conten
-    //strcpy(payload, "FBFB5CDDDE0104 26E2  0013BA14B413EC000A032000500003DD03A403200003E80000000000640003DD03A503350304012C060D03FF045F0E93140E3204890258001374136F125C0014032007D023A6031401BF03D9FFFFFFFFFFFF23A6C8FF1C01FEFEA2F6734E");
-     
+    } else {
+     // DS3 uses a fixed field at byte five of the validated payload.
      char powval[5] = {0}; // 4 chars + null terminator
      for (int i = 10; i < 14; ++i) if (!isxdigit((unsigned char)payload[i])) return 15;
-     memcpy(powval, payload + 10, 4); // copy "26E2"
+     memcpy(powval, payload + 10, 4);
      int decimalValue = (int)strtol(powval, NULL, 16) / 16.59;
      String term="power value DS3 = " + String(powval) + " this is dec. " + String(decimalValue);
-     
-     //we must compare decimalValue with maxPower
-     // so we have calculate it back with the calibrateFactor
-     int programmedVal = decimalValue - Inv_Prop[welke].calib;
+     int programmedVal = decimalValue - Inv_Prop[slot].calib;
 
      consoleOut(term);
-     consoleOut("desiredThrottle[welke] = " + String(desiredThrottle[welke]));
-     if(abs(desiredThrottle[welke] - programmedVal) > 2) return 15;
+     consoleOut("desiredThrottle[slot] = " + String(desiredThrottle[slot]));
+     if(abs(desiredThrottle[slot] - programmedVal) > 2) return 15;
     }
     
     return 0;

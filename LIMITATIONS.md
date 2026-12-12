@@ -3,9 +3,14 @@
 The recommended/default 8 MB layout has dual OTA slots and about 1.85 MB
 SPIFFS. The 4 MB alternative has about 488 KB SPIFFS and no OTA slot.
 
+For evidence by build, see the [verification index](BUILD-VERIFIED.md#verification-index).
+The tests below describe specific boards and firmware versions. The local
+review branch still needs hardware checks for interrupted writes, pairing,
+grid-profile readback, Modbus snapshots and polling during a broker outage.
+
 ## Validated on hardware
 
-- ESP32-C6 Wi-Fi and raw IEEE 802.15.4 coexist on channel 16.
+- [Live tests](BUILD-VERIFIED.md#live-hardware-evidence) show ESP32-C6 Wi-Fi and raw IEEE 802.15.4 coexist on channel 16.
 - Pairing discovers proprietary replies and persists inverter PAN/address.
 - A missing legacy ID can be inferred only when one unique unknown responder
   remains after known peers are removed.

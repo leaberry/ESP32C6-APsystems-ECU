@@ -63,7 +63,6 @@ if (!inverterRequestIndex(request, "inv", false, requestedIndex)) {
 }
 String detailsReturnUrl = "/inverter-details?inv=" + String(requestedIndex);
 strlcpy(requestUrl, detailsReturnUrl.c_str(), sizeof(requestUrl));
-//Serial.println("details url = " + String(requestUrl));
 request->send_P(200, "text/html", DETAILSPAGE);
 });
 // ********************************************************************
@@ -78,7 +77,6 @@ server.on("/api/data", HTTP_GET, [](AsyncWebServerRequest *request) {
 
 
 server.on("/menu", HTTP_GET, [](AsyncWebServerRequest *request) {
-//Serial.println("requestUrl = " + request->url() ); // can we use this
 if(checkRemote( request->client()->remoteIP().toString()) ) { request->redirect( "/denied" ); return; }
 if (!loginBoth(request, "admin")) return;
 //toSend = FPSTR(HTML_HEAD);
@@ -216,10 +214,8 @@ server.on("/diagnostics", HTTP_GET, [](AsyncWebServerRequest *request) {
 server.on("/basicconfig", HTTP_GET, [](AsyncWebServerRequest *request) {
   if(checkRemote( request->client()->remoteIP().toString()) ) { request->redirect( "/denied" ); return; }
 if (!loginBoth(request, "admin")) return;
-//requestUrl = request->url();// remember this to come back after reboot
 strlcpy(requestUrl, request->url().c_str(), sizeof(requestUrl));
 zendPageBasis(request);
-//request->send(200, "text/html", toSend);
 });
 
 server.on("/inverter/throttle", HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -228,17 +224,6 @@ if (!handleForms(request)) return;
 confirm(); // puts a response in toSend
 request->send(200, "text/html", toSend);
 });
-
-// server.on("/IPCONFIG", HTTP_GET, [](AsyncWebServerRequest *request) {
-//   if(checkRemote( request->client()->remoteIP().toString()) ) request->redirect( "/DENIED" );
-//   loginBoth(request, "admin");
-//   zendPageIPconfig();
-//   request->send(200, "text/html", toSend);
-// });
-
-// server.on("/IPconfig", HTTP_GET, [](AsyncWebServerRequest *request) {
-//   handleIPconfig(request);
-// });
 
 // Register the MQTT child routes before /mqtt. ESPAsyncWebServer treats the
 // parent path as a match for slash-delimited children when the HTTP method is
@@ -286,19 +271,15 @@ server.on("/mqtt/test", HTTP_GET, [](AsyncWebServerRequest *request) {
 server.on("/mqtt", HTTP_GET, [](AsyncWebServerRequest *request) {
   if(checkRemote( request->client()->remoteIP().toString()) ) { request->redirect( "/denied" ); return; }
   if (!loginBoth(request, "admin")) return;
-  //requestUrl = request->url();
   strlcpy(requestUrl, request->url().c_str(), sizeof(requestUrl));
   zendPageMQTTconfig(request);
-  //request->send(200, "text/html", toSend);
 });
 
 server.on("/time", HTTP_GET, [](AsyncWebServerRequest *request) {
   if(checkRemote( request->client()->remoteIP().toString()) ) { request->redirect( "/denied" ); return; }
   if (!loginBoth(request, "admin")) return;
-  //requestUrl = request->url();
   strlcpy(requestUrl, request->url().c_str(), sizeof(requestUrl));
   zendPageGEOconfig(request);
-  //request->send(200, "text/html", toSend);
 });
 
 // server.on("/POWERCONFIG", HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -455,7 +436,6 @@ server.on("/radio-test", HTTP_GET, [](AsyncWebServerRequest *request) {
 
 server.on("/journal", HTTP_GET, [](AsyncWebServerRequest *request) {
   if (!loginBoth(request, "both")) return;
-  //requestUrl = request->url();
   strlcpy(requestUrl, request->url().c_str(), sizeof(requestUrl));
   handleJournalPage(request);
 });
@@ -471,10 +451,8 @@ server.on("/inverter/script", HTTP_GET, [](AsyncWebServerRequest *request) {
 server.on("/inverters", HTTP_GET, [](AsyncWebServerRequest *request) {
   if(checkRemote( request->client()->remoteIP().toString()) ) { request->redirect( "/denied" ); return; }
   if (!loginBoth(request, "admin")) return;
-  iKeuze=0;
   strlcpy(requestUrl, request->url().c_str(), sizeof(requestUrl));
-  inverterForm(); // prepare the page part with the form
-  request->send_P(200, "text/html", INVCONFIG_START, processor);
+  sendInverterForm(request, 0);
 });
 
 server.on("/inverter/save", HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -501,7 +479,6 @@ server.on("/inverter/delete", HTTP_GET, [](AsyncWebServerRequest *request) {
 server.on("/inverter/select", HTTP_GET, [](AsyncWebServerRequest *request) {
     if (!loginBoth(request, "admin")) return;
     if (!request->hasParam("welke")) { request->send(400, "text/plain", "Missing inverter index"); return; }
-    //bool nothing = false;
     const String selection = request->arg("welke");
     int selectedIndex = -1;
     if (selection == "99") {
@@ -514,22 +491,8 @@ server.on("/inverter/select", HTTP_GET, [](AsyncWebServerRequest *request) {
     }
     String selectionReturnUrl = "/inverter/select?welke=" + selection;
     strlcpy(requestUrl, selectionReturnUrl.c_str(), sizeof(requestUrl));
-    iKeuze = selectedIndex;
-    consoleOut("?INV iKeuze at enter = " + String(iKeuze));
-     String bestand = "/Inv_Prop" + String(iKeuze) + ".str";
-     consoleOut("iKeuze = " + String(iKeuze));
-     if (!SPIFFS.exists(bestand)) Inv_Prop[iKeuze].invType = 2;
-     inverterForm(); // prepare the form page
-     request->send_P(200, "text/html", INVCONFIG_START, processor); //send the html code to the client
+    sendInverterForm(request, selectedIndex);
 });
-
-//server.on("/CONFIRM_INV", HTTP_GET, [](AsyncWebServerRequest *request) {
-//    toSend = FPSTR(CONFIRM_INV); // prepare the page
-//    request->send(200, "text/html", toSend); //send the html code to the client
-//});
-// ********************************************************************
-//                    X H T  R E Q U E S T S
-//***********************************************************************
 
 server.on("/pair/status", HTTP_GET, [](AsyncWebServerRequest *request) {
 if (!loginBoth(request, "both")) return;
@@ -589,7 +552,6 @@ if (!inverterRequestIndex(request, "inv", false, requestedIndex)) { request->sen
 
 // if everything failed we come here
 server.onNotFound([](AsyncWebServerRequest *request){
-  //Serial.println("unknown request");
   handleNotFound(request);
 });
 

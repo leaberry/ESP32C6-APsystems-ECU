@@ -7,6 +7,7 @@ root = Path(__file__).resolve().parents[1]
 code = r"""
 #include <cassert>
 #include <cstdlib>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <map>

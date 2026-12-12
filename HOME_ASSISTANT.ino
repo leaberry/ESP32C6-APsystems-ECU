@@ -160,7 +160,7 @@ void haStateDocument(JsonDocument &doc,int which) {
   doc["ecu_valid"]=true;doc["energy_valid"]=haMeterReady;doc["today_valid"]=timeRetrieved;
   doc["energy_status"]=haEnergyStatus();doc["energy_error"]=haEnergyError;
   if(which<0) {
-    float watts=0;uint64_t today=0;bool valid=inverterCount>0;
+    float watts=0;uint64_t today=retiredToday;bool valid=inverterCount>0;
     for(int i=0;i<inverterCount;++i){watts+=Inv_Data[i].pw_total;today+=energyTodayWhFor(i);valid=valid&&sampleFresh(i)&&polled[i];}
     doc["power_valid"]=night||valid;doc["power_w"]=night?0:round1(watts);
     if(haMeterReady)doc["energy_kwh"]=(double)haMeter.aggregate/1000000.0;else doc["energy_kwh"]="None";

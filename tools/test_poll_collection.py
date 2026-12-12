@@ -118,7 +118,7 @@ void appendHex(char* out,size_t cap,const uint8_t* b,size_t n){
 }
 
 '''
-code += 'void mqttPoll(' + (root/'AAA_DECODE.ino').read_text().split('void mqttPoll(',1)[1]
+code += 'void mqttPoll(' + (root/'LEGACY_MQTT.ino').read_text().split('void mqttPoll(',1)[1]
 code += function('AAA_DECODE.ino', 'float extractValue(')
 code += function('AAA_DECODE.ino', 'int decodePollMessage(').replace('{', '{ ++decodedCount[which];', 1)
 code += function('ZIGBEE_A_TRANSPORT.ino', 'static void formatApsReply(')

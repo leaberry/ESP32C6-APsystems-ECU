@@ -123,7 +123,8 @@ for file, signatures in {
 
 for file, signatures in {
     "handledata.ino": ["static uint8_t inverterPhysicalPanelCount("],
-    "AAA_DECODE.ino": ["float extractValue(", "int decodePollMessage(", "int decodePollAnswer(", "void mqttPoll("],
+    "AAA_DECODE.ino": ["float extractValue(", "int decodePollMessage(", "int decodePollAnswer("],
+    "LEGACY_MQTT.ino": ["void mqttPoll("],
     "SETPOWER.ino": ["bool inverterSupportsThrottle(", "bool setMaxPower("],
     "ZIGBEE_QUERYING.ino": ["void querying(", "int decodeQueryAnswer("],
 }.items():

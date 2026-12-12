@@ -5,7 +5,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 decoder = (root / 'ZIGBEE_QUERYING.ino').read_text(encoding='utf-8')
-decoder = 'int decodeQueryAnswer(int welke)' + decoder.split('int decodeQueryAnswer(int welke)', 1)[1]
+decoder = 'int decodeQueryAnswer(int slot)' + decoder.split('int decodeQueryAnswer(int slot)', 1)[1]
 harness = r'''
 #include <cassert>
 #include <cstdint>

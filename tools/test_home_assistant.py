@@ -82,6 +82,7 @@ struct {char invSerial[13];char invLocation[33];int invType;bool conPanels[4];}I
 struct {float pw_total,heath,acv,acvL2,acvL3,freq,power[4],dcv[4],dcc[4];bool radioMetricsValid;int radioRssi,radioLqi;}Inv_Data[9];
 bool polled[9],night=false,applySuccess=true;int commands=0,lastCommandInverter=-1;
 bool pollingNightModeActive(){return night;}
+uint32_t retiredToday=0;
 uint64_t energyTodayWhFor(int){return 42;}
 float round1(float v){return roundf(v*10)/10;}
 bool setMaxPower(int which){++commands;lastCommandInverter=which;return applySuccess;}
@@ -89,7 +90,7 @@ void haRegistryReceive(uint8_t*,size_t);
 '''
 harness+=r'''
 using byte=uint8_t;
-bool Polling=false;int iKeuze=0;
+bool Polling=false;
 struct {size_t write(uint8_t){return 1;}size_t write(const uint8_t*,size_t n){return n;}void println(){}}Serial;
 void consoleOut(String){}
 '''

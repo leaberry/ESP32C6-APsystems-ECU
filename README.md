@@ -29,6 +29,7 @@ remaining calibration limits.
 - [Connect Wi-Fi and set up the ECU](#connect-wi-fi-and-set-up-the-ecu)
 - [Add and pair inverters](#add-and-pair-inverters)
 - [Back up settings and production data](#back-up-settings-and-production-data)
+- [Collect detailed power graphs](POWER-GRAPHS.md)
 - [Upgrade without losing settings or data](#upgrade-without-losing-settings-or-data)
 - [Restore settings or production data](#restore-settings-or-production-data)
 - [Replace a failed ECU board](#replace-a-failed-ecu-board)
@@ -61,15 +62,16 @@ contains the application image needed for later updates.
 
 The commands below use **Windows PowerShell** and Python 3. Install Python from
 [python.org](https://www.python.org/downloads/) if `py --version` does not work.
-Open PowerShell in the folder containing the unzipped firmware files, then run:
+Connect the board with a USB **data** cable. Open PowerShell in the folder
+where you extracted the firmware and run these commands.
 
 ```powershell
 py -m pip install "esptool>=5,<6"
 py -m serial.tools.list_ports
 ```
 
-Connect the board with a USB **data** cable. Use the port shown for your board.
-The examples use `COM7`; replace it everywhere with your actual port. Close any
+If several ports appear, compare the list with the board unplugged and plugged
+back in. Replace `COM7` throughout with the port that reappears. Close any
 serial monitor before using the port. On Linux or macOS, use `python3` instead
 of `py` and your device path instead of `COM7` (for example `/dev/ttyACM0`).
 
@@ -154,133 +156,51 @@ Pair during daylight, when the inverter is powered. Place the ECU close enough
 for a strong radio signal.
 
 1. Open **Menu > Inverters > Add inverter**.
-2. Enter the inverter's printed **12-digit serial number**.
+2. Enter the inverter's printed **12-digit serial number**. Use each serial once.
 3. Select its model and a useful name, such as `Garage roof`.
 4. Mark only the PV inputs that have panels connected. DS3 has two inputs.
 5. Leave calibration at its default unless you have a verified correction.
    The Domoticz index is only needed for the legacy Domoticz MQTT format.
 6. Select **Save inverter** first, then **Pair inverter**. Wait for the result.
-7. Check the dashboard after a polling cycle. Look for a recent poll time and
-   sensible readings. The first reading after reboot establishes a baseline
-   and can show zero power; wait for the next cycle.
-8. Repeat for the other inverters, then download a settings backup.
+7. Check the dashboard after two successful polls. The first sets the energy
+   baseline. The next uses the change in energy to estimate power.
+8. Repeat for each inverter and download a fresh settings backup.
 
-If pairing fails, check the serial, model, inverter power and distance. See the
-pairing status and **Menu > Diagnostics** before erasing anything. Do not erase
-settings or change ECU_ID as a routine pairing fix.
+If pairing fails, check the serial number, model, power and distance to the ECU.
+Open **Menu > Diagnostic snapshot**. For a trace, follow the
+[pairing guide](PAIRING.md) before trying again. Keep your existing settings
+and ECU_ID while troubleshooting.
 
 ## Back up settings and production data
 
-### Optional detailed power graphs
+Before an upgrade, sign in as `admin` and download two files.
 
-Open **Menu > Energy history > Enable detailed history** while signed in as
-administrator. This feature is **off by default**. It starts collecting with
-successful inverter polls; it cannot reconstruct earlier readings.
+1. Under **Menu > Settings backup**, select **Download settings backup (.json)**.
+   Check that the file has data. **It contains passwords in plain text.** Store
+   it privately. It also contains the ECU_ID, radio identity, learned peers,
+   inverter list, pairing records, saved limits and connection settings.
+2. Under **Menu > Energy history**, select **Download restorable backup**.
+   Keep the `.bin` with the matching settings file. It contains completed days
+   saved to flash. If you also want a readable copy of today, choose
+   **Download CSV**. The ECU cannot import a CSV.
 
-The **Power over time** graph offers the last 24 hours, 3 days, 10 days or
-30 days, for all inverters or one inverter. Point or touch the graph to inspect
-a reading. Times use your browser's time zone. Gaps mean no reading was recorded,
-including overnight when polling is stopped; they do not mean zero power.
-Combined power is shown only when all configured inverters have a reading in
-that interval. The graph shows watts; the original hourly chart below shows
-energy in Wh/kWh.
+If you see `Daily journal unavailable`, the ECU is holding completed days
+in RAM. Leave it powered while you check storage. Wait for the missing dates
+to appear in history, then download a fresh backup.
 
-| Age | Stored detail |
-|---|---|
-| Current UTC day and previous 3 UTC days | Latest successful reading per time bucket; bucket size is the polling interval rounded up to whole minutes, minimum 1 minute |
-| Older, through 10 days | At least 5 minutes; averages of available recorded samples |
-| Older, through 30 days | At least 1 hour; sample-weighted averages |
-| Beyond 30 days | Detailed power expires; existing daily energy totals remain separate |
+For a restart on the same board, choose **Save today to flash now** just
+before shutting down. The ECU reloads that total after restart. Anything
+produced after the save can be lost. The hourly chart and operating statistics
+start over. A checkpoint stays on that board and doesn't enter either download.
 
-Samples come only from successful polls. Later readings in the same bucket
-replace its earlier value without consuming more storage. For example,
-45-second polling uses one-minute buckets, 90-second polling uses two-minute
-buckets, and five-minute polling uses five-minute buckets. Fleet-poll replies
-share the round's start timestamp so responses either side of a bucket boundary
-stay together. Buckets with no successful reading stay empty; readings are
-never copied into later buckets. Enabling history does not increase polling
-frequency.
+For a replacement board, wait until the local day has finished if possible,
+then download history again. Let the clock run normally. Changing it can
+assign readings to the wrong day.
 
-Intervals round up to whole minutes. A slower polling setting is never expanded
-into invented readings. Changing the interval takes effect for the next day's
-bucket size; increasing it immediately slows recording. The previous three
-complete UTC days plus the current day cover a rolling 72-hour graph.
-
-**Durability:** polls only update RAM. At 00:00 UTC, one daily batch saves the
-completed day, reduces older detail, and expires old power files. A restart or
-power failure loses the current unsaved day. **Save today to flash now**, OTA's
-save option, and the existing settings/history backups do **not** save these
-new power graphs. They still have their existing daily-energy behavior.
-
-The archive is capped at **192 KiB including its temporary replacement file**.
-It also leaves a quarter of the filesystem plus 16 KiB unused before starting a
-write. A low-space or write failure produces a visible warning; the code does
-not delete settings or diagnostics to make room, and does not keep retrying
-writes during that day. With the maximum nine inverter slots, the worst normal
-archive is about 142.5 KiB (about 168 KiB during replacement), plus up to 38 KiB
-of RAM for the current day. At five-minute polling the archive is about 89 KiB
-and current-day RAM about 7.6 KiB. These sizes exclude filesystem overhead.
-
-Choose **Turn off & clear detailed history**, then **Turn off and clear** to
-stop collection and reclaim its saved files and RAM. **Cancel** or Escape
-closes the confirmation without changing history. Daily energy totals, hourly accounting,
-Modbus, and both MQTT integrations remain unchanged. The enable setting and
-optional graphs are local to this board and are not included in existing
-backups. After changing the inverter list/order, incompatible old power graphs
-are hidden and expire during the next daily batch.
-
-If a saved day cannot be read, keep its files for diagnosis before using
-**Turn off & clear detailed history**. While signed in, save the response from
-`http://<ECU-IP>/api/graph` together with **Menu > Diagnostic snapshot > Download
-report**. The graph status includes the last validation failure's
-filename, reason, byte count, day, interval and CRC values. It distinguishes
-read/open failures from a checksum mismatch; the warning alone does not prove
-flash damage. `skipped_busy` counts readings skipped while the history lock was
-occupied. Missing days before collection began are not validation failures.
-An administrator can download the original bytes of a suspect graph file:
-for `/graph-7.bin`, use `http://<ECU-IP>/api/graph/file?slot=7`. Only slots
-0 through 30 are accepted. This diagnostic download preserves the file
-unchanged, including invalid data; it is not a restorable energy backup.
-
-There are **two different ECU backups**. Save both before an upgrade, and save
-settings again after adding or pairing an inverter. Keep dated copies.
-
-| Download | What it saves | What it does not save |
-|---|---|---|
-| Settings `.json` | ECU_ID, radio identity, inverter list and pairing, saved limits, network, login, MQTT, antenna, time and polling settings | Production history and live data |
-| Restorable history `.bin` | Finished daily production records | Today's unfinished total, hourly readings, settings and pairing |
-| CSV | Readable production data, including today | It cannot be uploaded to restore history |
-
-**Settings contain passwords in plain text.** Keep them private. Neither ECU
-backup contains Home Assistant's broker-retained counters. Back up the MQTT
-broker separately if you use [Home Assistant MQTT](HomeAssistant.md#mqtt-backups-and-counter-recovery).
-
-### Download settings
-
-1. Sign in as `admin`.
-2. Open **Menu > Settings backup**.
-3. Select **Download settings backup (.json)**.
-4. Check that a nonempty `.json` file was saved to your computer.
-
-The settings file also includes the original radio IEEE address and learned
-peer records needed when replacing the board. Inverter grid-protection settings,
-diagnostic logs and crash dumps are not included.
-
-### Download production history
-
-1. Open **Menu > Energy history**.
-2. Select **Download restorable backup** and keep the `.bin` file.
-3. Also select **Download CSV** if you want a readable copy of today's readings.
-
-Immediately before a planned restart or power-off, select **Save today to flash
-now** if you want to preserve today's total on the **same board**. This manual
-save does not finish the day or add it to the downloadable history backup.
-After restart, the ECU reloads the saved total; hourly charts and detailed
-operating statistics start again. Production since that manual save can be lost.
-
-For a board replacement, today's checkpoint is not transferred by the two web
-backups. If possible, wait until the day is finalized, then download history
-again. Do not change the clock to force a day to finish.
+Keep dated copies, especially before adding, removing or pairing inverters.
+Neither file includes [detailed power graphs](POWER-GRAPHS.md), grid profiles,
+diagnostic logs, crash dumps or Home Assistant's retained counters.
+[Back up your MQTT broker separately](HomeAssistant.md#mqtt-backups-and-counter-recovery).
 
 ## Upgrade without losing settings or data
 
@@ -288,8 +208,12 @@ Use these steps only when keeping the **same partition layout**. A partition
 layout is the map that separates firmware from settings and history in flash.
 Changing that map requires backups and a fresh installation followed by restore.
 
-First download both backups above. For USB upgrades, save today's total just
-before flashing. The OTA page offers the automatic save described below.
+First download both backups above. Keep them if you plan to go back to an
+older release. See the [history format warning](#restore-settings-or-production-data)
+before downgrading. Earlier graph files will also be hidden after the upgrade.
+
+For USB upgrades, save today's total just before flashing. The OTA page offers
+the automatic save described below.
 Keep your administrator password, ECU IP address and firmware bundle handy.
 
 ### OTA: update an 8 MB board over Wi-Fi
@@ -298,14 +222,12 @@ Keep your administrator password, ECU IP address and firmware bundle handy.
 2. Download `ESP32C6_ECU-8MB-OTA.bin` for the new release. This is the
    **application** file; its name does **not** contain `.merged`, `.bootloader`
    or `.partitions`.
-3. Open **Menu > Firmware update** and choose that file. Leave **Save current
-   day totals from ram** checked, then select **Install firmware**. The ECU
-   saves today's production before writing the image. A failed save stops the
-   update; fix the reported problem and retry. A day with no production needs
-   no save. Uncheck the box only if you accept losing unsaved totals.
-   This saves daily totals, not the hourly chart. On older firmware without
-   this checkbox, use **Energy history > Save today to flash now**
-   before updating.
+3. Open **Menu > Firmware update** and choose the application file. Leave
+   **Save today's total before updating** checked and select **Install firmware**.
+   The ECU saves the total when the upload starts. Production between then
+   and restart can be lost. If the save fails, the upload stops. Fix the
+   reported problem and retry. If your version lacks the checkbox, use
+   **Energy history > Save today to flash now** before starting the update.
 4. Keep power and Wi-Fi connected until the page reports success. Select
    **Restart ECU** when offered.
 5. Reopen the ECU and check its version, inverter list, polling and history.
@@ -373,7 +295,6 @@ BOOT mode and retry the same application-only command.
 On Linux use `sha256sum` for the two table files; on macOS use `shasum -a 256`.
 The esptool command syntax is described in
 [Espressif's reference](https://docs.espressif.com/projects/esptool/en/latest/esp32c6/esptool/basic-commands.html).
-No USB write or power-loss test was performed as part of this documentation edit.
 
 ### Change layouts, or recover a board that needs a fresh installation
 
@@ -389,10 +310,26 @@ different board or layout. Ask for help before erasing the only copy of your dat
 
 ## Restore settings or production data
 
-Restore **settings first**, then the matching production history. History stores
-values by inverter slot, so keep the original inverter order when restoring it.
-Settings restore does not restore history. History restore does not restore
-settings, pairing, or broker-retained Home Assistant counters.
+Restore **settings first**, then the matching history file. The settings file
+restores pairing and the inverter list. History restore replaces production
+records only. Keep the broker backup separate.
+
+**Older history files need the original inverter order.** A backup made by
+the published v1.4.21 release or earlier has no serial numbers. Restore the
+matching settings before importing it. If you have already moved or deleted
+an inverter, check the original order before proceeding. The ECU cannot
+detect a mismatch in those records.
+
+New daily records include serial numbers. Before changing the list, the ECU
+converts older records using the current order. This needs room for a temporary
+copy. If conversion fails, keep your backups and check available storage.
+Removing an inverter moves the last inverter into the empty slot. Check any
+slot-based Modbus or API settings afterward. Site totals include production
+from removed units, shown in the CSV under `retired_wh`.
+
+**Keep the original backups before upgrading.** Older firmware cannot read
+the new history format. A newer backup can contain both formats until all
+old records have been converted.
 
 ### Restore settings
 
@@ -424,18 +361,16 @@ error and troubleshoot storage; do not erase the pending restore.
 3. Submit the restore and accept its confirmation. Wait for the success message.
 4. Check several dates and inverter totals in the daily table.
 
-Restore **replaces** finished daily records; it does not merge two histories.
+Restore **replaces** all finished daily records.
 **Today's total, hourly chart and operating statistics are cleared.** Restore
 also deletes the separate **Save today to flash now** checkpoint on that board.
 Saving today first therefore does **not** protect it from a history restore.
 
-A successful restore with an empty **today** is expected: the `.bin` contains
-finished days only. If no day had finished when you downloaded it, the backup
-can be empty and still restore successfully. Check earlier dates in the daily
-table to confirm any finished records in your backup were restored. New
-production starts accumulating again as inverter readings arrive.
+An empty **today** after restore is normal. A zero-byte backup means there
+were no saved days when you downloaded it. Confirm an empty restore only if
+you want to clear the destination history. Otherwise cancel and check the file.
 
-To keep a readable record of today, download CSV before restoring; CSV cannot
+To keep a readable record of today, download CSV before restoring. CSV cannot
 be imported back. If possible, wait for the local day to finish and download a
 new history backup before moving to another board. For a normal same-layout
 OTA upgrade, use the checked daily-save option and **do not restore history**
@@ -460,7 +395,7 @@ from 8 MB to 4 MB. **Permanently wipe history** is not part of a normal restore 
 5. Sign in using the old backup's password. Check the previewed/restored ECU_ID
    and inverter list. The replacement board keeps its own Wi-Fi MAC address,
    so the router may give it a different IP address.
-6. Restore the matching history `.bin`. Keep the original inverter slot order.
+6. Restore the matching history `.bin`. Check the original slot order first.
 7. Check recent polling in daylight. Pairing records are restored, but continuity
    on every hardware/inverter combination has not yet been field-tested. If an
    inverter does not respond, inspect diagnostics and pair that inverter again.
@@ -474,6 +409,11 @@ you will need to configure and pair the inverters again. Do not copy a complete
 flash image to a different board as a substitute for settings restore.
 
 ## Understand ECU_ID
+
+Saving a different ECU_ID schedules a restart. Wait for it to finish before
+pairing or sending commands. The radio and Home Assistant then use the same
+new identifier. Changing it can break existing pairings and create a separate
+set of Home Assistant entities.
 
 ECU_ID is this installation's 12-character hexadecimal identifier. It is used
 in inverter pairing, polling and control, and in Home Assistant MQTT identities.
@@ -496,29 +436,30 @@ Use the consolidated [Home Assistant guide](HomeAssistant.md) for MQTT discovery
 Energy dashboard setup, power limits, broker backups and the read-only Modbus
 alternative. It includes copy-ready Modbus YAML and troubleshooting.
 
-For existing Domoticz users, its MQTT formats and command topic are unchanged.
-Home Assistant can run alongside it on the same broker. Configure the broker
-in the existing MQTT page; the separate Home Assistant page enables discovery.
+Under **Menu > MQTT**, turn on **Enable/Disable Home Assistant**. You can
+keep Domoticz on the same broker with its existing topics and message format.
 
 ## Troubleshooting
 
-For missing inverter readings or intermittent failures, see [Polling diagnostics](POLL-DIAGNOSTICS.md). The recorder is included, off by default, and can be enabled or cleared from the web interface.
- and other features
+For intermittent failures, follow [Polling diagnostics](POLL-DIAGNOSTICS.md).
+The flight recorder is off by default.
 
-- **No fresh readings:** check daylight, time/location, signal, inverter power
+- **No fresh readings?** Check daylight, time/location, signal, inverter power
   and the last poll time. The default poll interval is five minutes.
-- **Night Mode:** power shows zero overnight; energy is kept. Invalid time or
-  location makes polling continue all day rather than stop unexpectedly.
-- **Output limit:** the control is 20–500 W **per connected input**, not a
-  whole-inverter limit or a percentage. A 100 W request on two inputs is about
+- **Night Mode** shows zero watts overnight and keeps recorded energy.
+  Without a valid clock and location, the ECU polls around the clock.
+- **Output limit** on YC600, QS1 and DS3 is 20 to 500 W **per connected
+  input**. QT2 has no limit control. A 100 W request on two inputs is about
   200 W total. The 500 W setting requests normal maximum output.
-- **Diagnostics:** download the current report and any crash dump before
-  updating. Keep the matching firmware `.elf` for crash analysis. The optional
-  flight recorder writes once a minute while enabled; leave it off if you do
-  not need it. Live trace and hourly statistics stay in RAM.
-- **Grid protection:** these settings change inverter protection limits, not
-  firmware. Use only utility-approved values. YC600 writes are disabled.
-- **Remote access:** use a trusted network or VPN. Do not expose the ECU directly
+- **Before updating**, download the current report and any crash dump.
+  Only the 8 MB release bundle includes the matching `.elf` for crash
+  analysis. The optional flight recorder writes once a minute while enabled.
+  Leave it off when you do not need it. Live trace and hourly statistics stay in RAM.
+- **Grid protection** changes inverter protection limits. Use only
+  utility-approved values. **Check profile readback**
+  reports a count. It doesn't show the individual settings. YC600 writes
+  are disabled.
+- **For remote access**, use a trusted network or VPN. Do not expose the ECU directly
   to the Internet. Web passwords do not secure Modbus or the MQTT broker.
 
 ## Developer and reference documents

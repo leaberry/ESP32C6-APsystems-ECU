@@ -5,6 +5,7 @@
 #include "PAIRING_SESSION.h"
 #include "PAIRING_TRACE.h"
 #include <stddef.h>
+#include <atomic>
 #include "PAIRING_AUDIT.h"
 #include "POLL_DIAGNOSTICS.h"
 #include "QT2_PROTOCOL.h"
@@ -16,25 +17,6 @@
 #include "GRAPH_UI.h"
 #include <AsyncTCP.h>
 #include <AsyncEventSource.h>
-//#include "esp_heap_caps.h"
-/* this was compiled with board version
- * latest mods tosend locally declared for info- and detailspages
- *  edit readZigbee
- *  made processIncomingByte redundant
- *  moved crc and slen to sendZigbee
- *  added a debugmessage to sendzigbee when (diag)
- *  removed the line 336 memset crashed the zigbee
- *  testing sending via sendZB 
- *  changed the notation of the invID, saved as was extracted so inverting not needed anymore
- *  experimenting with extractValue() )AAA-DECODE
- *  used arduinojson to make the jsons
- *  made all inverterdata float()
- *  introduced events. // when do we need to refresh
- *  when new data (after a poll, sleep/wakeup midnight)
- *  compressed webpages and scripts combined them to one file
- *  changed the order of handles in the server, the most popular first
- */ 
-
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <esp_mac.h>
@@ -48,7 +30,6 @@
 #include <esp_flash.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
-//#include <Hash.h>
 #include "PSACrypto.h"
 #define VERSION  "ESP32C6-ECU_v1_4_21"
 
@@ -65,9 +46,6 @@
 bool settingsWriteBytes(const char *path, const uint8_t *bytes, size_t size);
 #include "DURABLE_FILE.h"
 #include "FS.h"
-#include <EEPROM.h>
-#include <ArduinoJson.h>
-//#include "AsyncJson.h"
 #include <Arduino.h>
 
 // ESP32-C6 native 802.15.4 radio. APsystems uses proprietary cross-network
@@ -109,9 +87,7 @@ static const char ENERGY_HISTORY_RESTORE_FILE[] = "/energy-restore.tmp";
 static const char GRID_STAGE[] = "/grid-upload.tmp";
 extern const char ENERGY_PAGE[];
 bool gridProfileValidateFile(const char *path);
-//#include "Async_TCP.h" //we include the customized one
 
-//#include <ESPAsyncWebServer.h>
 AsyncWebServer server(80);
 AsyncEventSource events("/events"); 
 AsyncWebSocket ws("/ws");
@@ -127,46 +103,28 @@ const byte DNS_PORT = 53;
 DNSServer dnsServer;
 #include "HTML.h"
 #include "FAVICON_SUN.h"
-//#include "AAA_CONFIG_INVERTERS.H"
 #include "AAA_MENUPAGE.h"
 #include "DETAILSPAGE.h"
 #include "AAA_HOMEPAGE.h"
 #include "AAA_INVERTERS_UI.h"
 #include "AA_CONSOLE_UI.h"
 #include "eventSource.h"
-/*
- * if we define TEST we have a special environment to test the decoding of a string
- * for the different invertertypes. We only test inv0. If we set this up as a DS3
- * a ds3 string will be analyzed.
- * - no automatic polling
- * - no automatic healthcheck
- * - no start of zigbee at boot\
- * - in the console an option to test inv 0 '10;TESTINV'
- * - more debug information in the console
- */
-
-//#define TEST // prevents healthcheck and polling
-
+// TEST enables the serial decoder fixture and skips periodic health checks.
 #ifdef TEST
 int testCounter = 0;
 #endif
 
-  //bool USB_serial = true;
-  char ssid[33] = ""; // was 33 
-  char pass[64] = ""; // was 40
+  char ssid[33] = "";
+  char pass[64] = "";
   bool tryConnectFlag = false;
 // variables concerning time and timers
   WiFiUDP Udp; 
-  //time_t daybeginTime = 0;
   time_t switchoffTime = 0;
   time_t switchonTime = 0;
   bool dayTime=true;
 
-//  byte mDay = 0;
-//  String  maan = "";
   volatile bool identityRestartPending = false;
   // Restart, setup, button and configuration notifications coalesce independently.
-  #include <atomic>
   std::atomic<int> actionFlag{0};
   std::atomic<bool> setupRequested{false}, buttonPending{false};
   std::atomic<bool> mqttChanged{false}, timeChanged{false};
@@ -195,13 +153,11 @@ int testCounter = 0;
 char inMessage[CC2530_MAX_SERIAL_BUFFER_SIZE] = {0};
 int readCounter = 0;
 char fleetName[49] = "APsystems Fleet";
-//char messageHead[5];
 int diagNose = 0; // initial true but after a successful healthcheck false
 bool Polling = true; // automatic polling is enabled for new and migrated installs
 uint32_t pollIntervalSeconds = 300; // complete fleet round cadence; web configurable
 bool sunspecEnabled = true; // read-only Modbus/TCP is enabled on new installations
 int errorCode=10;
-//int recovered = 0;
   char txBuffer[90];
 
   int t_saved[YC600_MAX_NUMBER_OF_INVERTERS] = {0};
@@ -217,7 +173,6 @@ typedef struct{
   int  invIdx          = 0;
   int  calib           = 0;
   bool conPanels[4]    = {true,true,true,true};
-  //int  maxPower        = 500;
   bool throttled       = false;
   // Tagged per-inverter transport override, saved only with configuration.
   uint8_t transportMode = APS_TRANSPORT_AUTO;
@@ -248,7 +203,6 @@ uint8_t modelCode = 0;
 } inverterdata;
 inverterdata Inv_Data[9];
   
- //byte throtTled = 0b00000000;
  int desiredThrottle[10] = {0,0,0,0,0,0,0,0,0,0};
  bool polled[9]={false,false,false,false,false,false,false,false,false};
  uint8_t zigbeeUp = 11; // initial allways initializing, this changes to 1 = up or 0 not up after initial healthcheck
@@ -261,11 +215,9 @@ char requestUrl[32] = {"/"}; // return path for asynchronous web actions
 
 // variables mqtt ********************************************
   char  Mqtt_Broker[30]=    {""};
-//  char  Mqtt_inTopic[16] =  {"ESP-ECU/in"};
   char  Mqtt_outTopic[40] = {""};
   char  Mqtt_Username[26] = {""};
   char  Mqtt_Password[26] = {""};
-  //char  Mqtt_Clientid[26] = {""};
   char  Mqtt_Port[5] =  {""};
   bool haEnabled = false;
   bool haConfigured = false;
@@ -276,12 +228,10 @@ int   event = 0;
 long  mqtt_lastConnect = 0;
 
   int dst;
-  int iKeuze;
   int pendingPairInverter = -1;
   int lastPairInverter = -1;
   bool lastPairSucceeded = false;
 #include "OPERATION.h"
-//  int inverterTopoll = 0;
   bool timeRetrieved = false;
   int networksFound = 0; // used in the portal
   int datum = 0; //
@@ -305,24 +255,14 @@ long  mqtt_lastConnect = 0;
 #define knop              APS_BUTTON_PIN
 #define led_onb           APS_LED_PIN
 // No external Zigbee reset pin: the radio is integrated in the ESP32-C6.
-//#define ZB_TX             17 // D8
 
 // we use this string only to send webpages
 String toSend = "";
  
 int value = 0; 
 
-//int aantal = 0;
 int resetCounter=0;
 bool apFlag=false;
-// *******************************  log *************************************
-//// variables To record and display last events on the home page.
-//struct logEvent {
-//  String    Log_date ;
-//  String    Log_kind ;
-//  String    Log_message;
-//};
-// *******************************  log *************************************
 // variables To record and display last events on the home page.
 #define Log_MaxEvents 18 
  
@@ -338,8 +278,6 @@ byte logNr = 0;
 WiFiClient espClient ;
 PubSubClient MQTT_Client ( espClient ) ;
 int Mqtt_stateIDX = 123;
-//bool getallTrigger = false;
-//bool reloadTrigger = false;
 
 #include <Ticker.h>
 Ticker resetTicker;

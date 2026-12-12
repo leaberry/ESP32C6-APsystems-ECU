@@ -10,6 +10,12 @@ jobs = set(re.findall(r"\w+", source.split("enum class Job {")[1].split("}")[0])
 assert jobs == set(re.findall(r"case Job::(\w+)", (root / "HELPERS.ino").read_text()))
 console = (root / "AA_CONSOLE.ino").read_text()
 assert 'submit(Job::RebootInverter, consoleSlot(cmd + 16))' in console
+serial = (root / "SERIAL.ino").read_text()
+assert 'used + 1 < sizeof(InputBuffer_Serial)' in serial and 'if (truncated)' in serial
+assert 'operations.submit(Job::RebootInverter,consoleSlot(InputBuffer_Serial+19))' in serial
+page = (root / "AAA_INVERTERS_UI.h").read_text()
+assert page.count('/inverter/pair?') == 1 and "probe=1" not in page
+assert "iKeuze" not in (root / "AAA_INVERTERS.ino").read_text()
 code = r"""
 #include <cassert>
 #include <thread>

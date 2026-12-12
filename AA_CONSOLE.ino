@@ -52,7 +52,6 @@ void handleWebSocketMessage(void *arg, uint8_t *data, size_t len) {
   else if (!strncasecmp(cmd, "DIAG", 4)) {
     diagNose = (diagNose + 1) % 3;
     consoleQueueText("set diagnose to " + String(diagNose));
-    write_eeprom();
   } else if (!strncasecmp(cmd, "INIT_N", 6)) submit(Job::Coordinator);
   else consoleQueueText("Unknown command");
 }

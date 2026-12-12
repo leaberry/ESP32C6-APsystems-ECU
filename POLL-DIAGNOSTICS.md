@@ -10,11 +10,12 @@ preserved across firmware updates.
 2. Check **Enable persistent flight recorder** and save.
 3. Keep your usual poll interval. Let the ECU run in daylight for 30–60 minutes,
    preferably until the problem happens. Write down when it happened.
-4. Open **Menu > Diagnostic snapshot**. Download **Download poll log**,
-   **Download report**, and **Download flight recorder**. If the ECU crashed,
-   also download **Download crash dump** and keep the matching firmware ELF.
-5. Send these files with the time of the problem. Then turn the recorder off
-   under **Polling and access** and save.
+4. Open **Menu > Diagnostic snapshot**. Save the poll log, report and flight
+   recorder. If the ECU crashed, save the crash dump and the matching firmware
+   ELF when available. **Diagnostics console** is for live commands.
+5. Review the files for serial numbers, network addresses and other identifiers.
+   Share crash dumps privately. Include the time you noted in step 3.
+6. Turn the recorder off under **Polling and access** and save.
 
 No firmware replacement is needed just to turn recording on. When it is off,
 new detailed polling records and counters stop, and there are no regular

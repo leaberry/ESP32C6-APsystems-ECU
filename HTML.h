@@ -100,61 +100,6 @@ const char CONFIRM_IP[] PROGMEM = R"=====(
 //)=====";
 
 
-const char WAIT_PAIR_LEGACY[] PROGMEM = R"=====(
-<!DOCTYPE html><html><head><meta charset='utf-8'>
-</head><body onload="loadScript()">
-<center><br><br><h2>PAIRING INVERTER {#}</h2>
-<br><br><br>
-<div id="marq" style='margin: 50px; width: 40%; background:#e7f2bd;'>
-<marquee><h3>pairing, do not interrupt .....</h3></marquee>
-</div>
-<div id="hiddenSucc" style="display:none"<br><br><br>
-<h3>The pairing succeeded.
-<br><br><br><a href="/journal">click here</a></h3>
-</div>
-<div id="hiddenFail" style="display:none"<br><br><br>
-<h3>The pairing failed.
-<br><br><br><a href="/journal">click here</a></h3>
-</div>
-
-<script>
-function loadScript() {
-  getData();
-  loadData();
-}
-
-setInterval(function loadData() {
- getData()
-},9000);
-
-function getData() {
-  var xhttp = new XMLHttpRequest();
-  xhttp.onreadystatechange = function() {
-    if (this.readyState == 4 && this.status == 200) {
-      var antwoord = this.responseText;
-      var obj = JSON.parse(antwoord);
-      var invID = obj.invID;
-      
-      if( invID != "1111" ) {
-          if( invID == "0000" ) {
-            document.getElementById("marq").style.display = "none";
-            document.getElementById("hiddenFail").style.display = "block";
-            setTimeout(function(){ window.location.href='/'; }, 5000 );
-          } else {
-            document.getElementById("marq").style.display = "none";
-            document.getElementById("hiddenSucc").style.display = "block";
-            setTimeout(function(){ window.location.href='/'; }, 5000 );
-          }
-       }
-    }
-  }
-  xhttp.open("GET", "get.Paired", true);
-  xhttp.send();
-}
-</script>
-</body></html>    
-)=====";
-
 const char WAIT_PAIR[] PROGMEM = R"=====(
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pair inverter · APsystems ECU</title><link rel="icon" href="/favicon.ico"><link rel="stylesheet" type="text/css" href="/stylesheet?v=1.4.21"></head><body><header class="topbar"><a class="brand" href="/">ESP32-C6 ECU</a></header><main class="page"><div class="eyebrow">Radio setup</div><h1>Pairing inverter {#}</h1><section class="card section"><span id="badge" class="badge">Pairing</span><h2 id="title">Listening for the inverter...</h2><p id="message">Allow up to three minutes for pairing and verification. Keep the ECU powered and near the inverter.</p><div class="actions"><a class="button secondary" href="/journal">Open journal</a><a class="button secondary" href="/inverters">Return to inverters</a></div></section></main><script>
 async function check(){try{let n=await fetch('/pair/status?inv={#}',{cache:'no-store'}).then(r=>r.json());if(n.state==='pairing'||n.state==='idle')return;if(n.state==='failed'){document.getElementById('badge').textContent='Failed';document.getElementById('badge').className='badge warn';document.getElementById('title').textContent='Pairing did not complete';document.getElementById('message').textContent='Move the ECU closer, confirm the serial number, and try again. Previous ECU pairing settings have been kept. See the journal for details.'}else{document.getElementById('badge').textContent='Paired';document.getElementById('title').textContent='Inverter paired successfully';document.getElementById('message').textContent='Assigned network ID: '+n.invID+'. Communication: '+(n.encrypted?'AES encrypted':'Plain (not encrypted)')}}catch(e){document.getElementById('message').textContent='Unable to read pairing status.'}}

@@ -4,17 +4,22 @@
 
 ### Default 8 MB build
 
-`partitions.csv` now defaults to the recommended 8 MB dual-OTA layout and is
-identical to `partitions-8mb-ota.csv`.
+Name the sketch directory `ESP32C6-APsystems-ECU`. If you downloaded a source
+ZIP, rename the extracted folder before opening the sketch. Run commands
+from that directory unless a step gives a different location.
+
+The checked-in `partitions.csv` uses the same entries as
+`partitions-8mb-ota.csv`. The files have different comments.
 
 1. Install Arduino IDE 2.x.
 2. Add
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json` to Boards
    Manager URLs.
-3. Install **esp32 by Espressif Systems 3.3.8**.
-4. Install ArduinoJson 7.4.2, PubSubClient 2.8, NTPClient 3.2.1, Time 1.6.1,
-   PSACrypto 1.1.1, ESP Async WebServer, AsyncTCP and sunMoon. CI contains the
-   authoritative dependency commands.
+3. Install the **esp32 by Espressif Systems** version used in the
+   [build workflow](.github/workflows/build.yml).
+4. Follow the library installation steps in that workflow, including the
+   sunMoon include change on Linux. The three Git clones follow their default
+   branches. Record their commits when comparing two builds.
 5. Open `ESP32C6-APsystems-ECU.ino` and select the board or **ESP32C6 Dev
    Module**.
 6. Select **Flash size: 8 MB**, **Partition Scheme: Custom**, **USB CDC On Boot:
@@ -26,32 +31,38 @@ ownership of the C6's IEEE 802.15.4 callbacks.
 
 ### 4 MB USB-only build
 
-Before compiling for a 4 MB board, replace `partitions.csv` with
-`partitions-4mb-noota.csv` and select 4 MB flash. That layout has one factory
-application and no OTA slot. Restore the 8 MB default afterward by copying
-`partitions-8mb-ota.csv` back to `partitions.csv`.
+Make a separate copy of the sketch directory with the same name under a
+different parent. In that copy, replace `partitions.csv` with
+`partitions-4mb-noota.csv` and select 4 MB flash. The board has one factory
+application and no OTA slot.
 
 | Flash | Application layout | Web OTA | SPIFFS |
 |---|---|---:|---:|
 | 8 MB default | two 3 MB OTA slots | yes | about 1.85 MB |
 | 4 MB alternative | one 3.375 MB factory image | no | about 488 KB |
 
-CI explicitly substitutes each named partition file, compiles both variants and
-packages separate artifacts. See [BUILD-VERIFIED.md](BUILD-VERIFIED.md).
+CI substitutes each named partition file and packages the variants separately.
+Compare the application binary size with the app slot in the selected partition
+table. The Arduino CLI can report a 16 MiB maximum for either custom layout. See [BUILD-VERIFIED.md](BUILD-VERIFIED.md).
 
 ### Local Windows helpers
 
-With Espressif's ESP-IDF 5.5 tools installed under `C:\Espressif`:
+Open PowerShell in the sketch directory. These helpers expect ESP-IDF 5.5
+under `C:\Espressif`. Extract one matching release bundle under `.\artifacts`
+or pass the merged image path with `-Image`. Replace `COM7` with your port.
+
+**First installation erases the board.** For an existing ECU, follow the
+[application-only upgrade instructions](README.md#upgrade-without-losing-settings-or-data).
+Even with `-SkipErase`, a merged image can overwrite saved data.
 
 ```powershell
 .\tools\Flash-Firmware.ps1 -Variant 8MB -Port COM7
 .\tools\Serial-Monitor.ps1 -Port COM7
 ```
 
-The flash helper is for first installation: it erases by default and writes a
-merged image. `-SkipErase` does not make that image safe for preserving settings.
-For an upgrade, use the application-only commands in [README.md](README.md#upgrade-without-losing-settings-or-data). For built-in USB-JTAG
-source debugging, connect the native USB/JTAG port and run:
+For built-in USB-JTAG debugging, connect the native USB/JTAG port. The
+debugger expects one matching 8 MB ELF under `.\artifacts`. If you built
+locally, pass the matching file path with `-Elf`.
 
 ```powershell
 .\tools\Debug-ESP32C6.ps1
@@ -59,29 +70,35 @@ source debugging, connect the native USB/JTAG port and run:
 
 ## Architecture
 
-The inherited architecture was:
+### From a radio reply to a reading
 
-`application -> TI ZNP over UART -> CC2530/CC2531 -> Zigbee APS`
+1. `POLL_SCHEDULER.ino` starts a round. `ZIGBEE_A_TRANSPORT.ino` uses the
+   ESP32-C6 radio, reassembles fragments and matches replies by serial.
+   The adapter still supplies the frame layout the decoders expect.
+2. `ZIGBEE_POLLING.ino` accepts each responder once per fleet round.
+   `AAA_DECODE.ino` converts the change in Wh over inverter time to watts.
+   The first reading after restart or a counter reset sets the baseline.
+3. `ENERGY_HISTORY.ino` credits production. `LEGACY_MQTT.ino` formats the
+   legacy message. `LEGACY_PUBLISH.h` keeps the latest message per slot in
+   RAM and drains after the round. A failed connection waits 30 seconds
+   before the next automatic attempt. Intermediate readings can be replaced.
+4. `SUNSPEC_MODBUS.ino` copies a completed bank under a short lock before
+   writing to the socket. MQTT and SunSpec both check sample age and serial.
+   Home Assistant has a separate client and retained energy ledger.
 
-The current architecture is:
+### Who can change an inverter
 
-`refactored application/services -> compatibility adapter -> native APsystems MAC/NWK/APS -> ESP32-C6 radio`
+`OPERATION.h` holds one pending or running operator command. A producer
+reserves it, copies the target serial, slot and arguments, then publishes it.
+`dispatchCommands()` checks the identity again before execution. Competing
+requests get a busy response. The loop releases the reservation on completion
+or cancellation. Editing the roster also requires the state lock used by the
+poller. The editor builds each response with a request-local slot.
 
-`ZIGBEE_A_TRANSPORT.ino` accepts the preserved `AF_DATA_REQUEST`-style calls,
-builds raw IEEE 802.15.4/NWK/APS frames, acknowledges and reassembles fragmented
-responses, and renders the subset of TI `AF_INCOMING_MSG` expected by the
-proven decoders. Pairing persists each inverter's PAN and short radio address.
-
-Important modules include:
-
-- `ZIGBEE_A_TRANSPORT.ino` and `ZIGBEE_COORDINATOR.ino` — native radio path;
-- `APS_CRYPTO.ino` — plaintext/APsystems AES envelope;
-- `POLL_SCHEDULER.ino` — cooperative fleet arbitration;
-- `INVERTER_INFO.ino` — model and firmware query;
-- `ENERGY_HISTORY.ino` — low-wear journal, statistics and backup/restore;
-- `GRID_PROFILE.ino` — guarded protection profile operations;
-- `SUNSPEC_MODBUS.ino` — read-only Modbus/SunSpec service; and
-- `PORTAL_WIFI.ino`, `WEB_UI.ino` and related pages — refactored local UI.
+`STAGED_UPLOAD.h` lets one request write a temporary file. A disconnect
+discards it. The completion callback checks the final length before attempting
+a history restore or grid profile replacement. `DURABLE_FILE.h` keeps the
+previous file available across the two renames needed on SPIFFS.
 
 The ZNP-to-native operation map is in [PORTING-NOTES.md](PORTING-NOTES.md).
 Security analysis is in [SECURITY-AUDIT.md](SECURITY-AUDIT.md).
@@ -97,33 +114,37 @@ the same outputs as a permanent GitHub Release.
 
 ## Energy accounting
 
-Telemetry energy deltas are accumulated per inverter:
+| Data | Owner and persistence |
+|---|---|
+| ECU_ID and radio identity | Device settings and learned peers. An ECU_ID edit takes effect after restart. |
+| Inverter serial and slot | Inverter files. Deleting a slot moves the last unit into it. Recheck any clients that address slots. |
+| Remembered power limits | Preferences (NVS). Web and legacy MQTT commands update the saved target. Home Assistant commands affect RAM only. Startup reads saved targets without sending them. |
+| Completed local days | `/energy-days.bin` on SPIFFS. History backup downloads this journal. |
+| Today's Wh | RAM until a manual or OTA checkpoint in `/energy-today.bin`. Restoring history clears the checkpoint. |
+| Hourly buckets and operating statistics | RAM only. Restart or restore clears them. |
+| Detailed power graphs | RAM until midnight UTC, then a bounded local archive. See [graph retention](POWER-GRAPHS.md). |
+| Home Assistant milliwatt-hours | RAM plus the broker's retained energy message. Back up the broker independently. |
 
-- current-day 24-hour buckets remain in RAM;
-- one finalized record is appended to `/energy-days.bin` at local-day rollover;
-- an optional administrator-requested `/energy-today.bin` checkpoint is the
-  only normal current-day energy write;
-- recorded/lifetime energy is reconstructed from the validated journal at boot;
-- `/api/energy/hourly?inv=N` returns one inverter, and `inv=-1` returns the
-  fleet;
-- `/api/energy/days?limit=90` returns recent finalized records plus today;
-- `/api/energy/history.csv` streams CSV; and
-- `/energy/backup` downloads the lossless restorable journal.
+The site total includes completed days, totals awaiting a write and today's
+production. A restart can lose unsaved energy. Per-input energy counters come
+from the inverter and can wrap or reset. The ECU credits their increments.
 
-The recorded counter starts when this firmware's history is initialized. It is
-not the inverter's factory lifetime counter. The first telemetry response after
-an ECU restart establishes energy/time baselines and reports zero power; this
-prevents accumulated inverter energy from becoming a false startup power spike
-or duplicate energy.
+The reader accepts older 48-byte records alongside 160-byte `APS2` records.
+Old records depend on slot order. Before changing ownership, the ECU stamps
+them with the current serials, checks the staged copy and activates it.
+If storage is too low, the edit stops. Keep matching settings and history
+backups when migrating. Older readers cannot parse the new records.
 
-The dashboard's **Lifetime Energy** value is therefore the durable production
-recorded by this ECU since its history was initialized (or last wiped), not the
-microinverter's factory lifetime production. Per-input **Inverter energy
-counter** values are separate raw, short-window counters reported by the
-inverter in Wh. They can reset or wrap and should not be interpreted as daily
-or lifetime totals; the ECU uses their deltas to build its authoritative daily
-and lifetime history.
+At local rollover the journal can hold up to seven completed days in RAM
+while flash is unavailable. Failed writes retry after a minute. Pending days
+are absent from downloads until saved. If all seven slots fill, rollover waits
+for space. A backward clock adjustment keeps the open day until the clock
+catches up. The ECU never reopens a completed date.
 
+Use `/api/energy/hourly?inv=N` for an inverter or `inv=-1` for the fleet.
+`/api/energy/days?limit=90` includes today. The CSV at
+`/api/energy/history.csv` includes a `retired_wh` column. Only the binary
+journal from `/energy/backup` can be restored.
 
 ## ECU identifier initialization
 

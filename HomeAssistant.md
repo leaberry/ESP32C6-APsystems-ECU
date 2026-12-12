@@ -101,10 +101,10 @@ interval after reboot, cannot be reconstructed.
 
 ## MQTT power limits
 
-Each inverter has a **Per-input power limit** number. It accepts **20–500 W per
-connected PV input**, not a whole-inverter total or a percentage. For example,
-100 W on each of two DS3 inputs requests about 200 W total. The existing
-calibration is applied; 500 W requests normal maximum output.
+YC600, QS1 and DS3 expose a **Per-input power limit** number. QT2 has no
+limit control. The setting accepts **20 to 500 W per connected PV input**.
+For example, 100 W on each of two DS3 inputs requests about 200 W total.
+The ECU applies your calibration. Select 500 W for normal maximum output.
 
 A command requires recent inverter telemetry. The ECU checks the reply before
 reporting success. If a confirmation reply is missed, it retries the read-only
@@ -234,6 +234,14 @@ It includes the last non-probe payload size without copying the payload or
 broker credentials. A valid restored checkpoint can instead recover the old
 baseline after an ECU MQTT reconnect.
 
+If you see `mqtt_buffer_unavailable`, the ECU couldn't allocate its receive
+buffer and skipped the MQTT connection. Restart it and check available memory.
+For `mqtt_packet_too_large`, inspect the broker's retained inventory and
+energy topics before clearing anything. The client discarded an entire packet,
+including its topic. The ECU blocks updates to both records for this session.
+The supported payload limit is 8,192 bytes per document. The buffer reserves
+another 256 bytes for the topic and MQTT headers.
+
 ## MQTT troubleshooting
 
 - **No devices:** check broker address, credentials and port on both systems;
@@ -281,6 +289,12 @@ These are zero-based Modbus addresses. Do not add `40000` in the Home Assistant
 configuration. The ECU also provides a complete SunSpec model starting at
 register 40000 for SunSpec-aware clients; see [SUNSPEC.md](SUNSPEC.md).
 
+A missed poll makes power unknown for that inverter and for the fleet. So
+does an expired reading. The examples use Home Assistant's
+[`nan_value` setting](https://www.home-assistant.io/integrations/modbus/)
+to interpret `-32768` as unknown. A valid zero still means zero watts.
+Night mode reports zero. Energy stays readable in both cases.
+
 ### Basic site-total configuration
 
 Add the following to Home Assistant's `configuration.yaml`. Replace
@@ -303,6 +317,7 @@ modbus:
         address: 84
         input_type: holding
         data_type: int16
+        nan_value: -32768
         unit_of_measurement: W
         device_class: power
         state_class: measurement
@@ -350,6 +365,7 @@ the included file:
       address: 84
       input_type: holding
       data_type: int16
+      nan_value: -32768
       unit_of_measurement: W
       device_class: power
       state_class: measurement
@@ -373,22 +389,19 @@ Additional Modbus connections go in the same included file as additional
 top-level `- name: ...` list items.
 
 `APSystems solar production` is the entity intended for the Energy dashboard.
-It is the sum of all configured inverters. `APSystems solar power` is an
-instantaneous W reading and is useful on ordinary dashboards, but it is not the
-entity to select as an Energy source.
+It includes recorded production from units you later remove.
+Use `APSystems solar power` for live readings in watts.
 
-The recorded-energy counter starts when this firmware's energy history is
-initialized; it is not the inverter's factory lifetime production counter. The
-ECU stores finalized daily totals in flash and adds the current in-memory day to
-the value served over Modbus.
-
-An administrator restore or wipe on the ECU's Energy history page can move or
-reset this counter. Home Assistant's `total_increasing` handling normally treats
-a decrease as a new meter cycle, but review the Energy dashboard after an
-intentional history operation. A restorable backup contains finalized records
-only; the volatile current day begins again after restore.
+The ECU adds today's production to the completed days it has recorded.
+A restart can lower this counter by the unsaved part of today. A restore
+replaces completed days and clears today. A wipe resets the whole counter.
+Check the Energy dashboard after a decrease because `total_increasing` can
+treat it as the start of a new meter cycle.
 
 ### Per-inverter production
+
+Modbus unit IDs follow slots. After deleting an inverter, check which serial
+now occupies its slot before continuing to record per-inverter statistics.
 
 Add the following entries beneath the same `sensors:` key to expose power and
 energy for three inverters. Change the display names as desired. The important
@@ -401,6 +414,7 @@ part is the `slave` value: 2 is inverter index 0, 3 is index 1, and 4 is index 2
         address: 84
         input_type: holding
         data_type: int16
+        nan_value: -32768
         unit_of_measurement: W
         device_class: power
         state_class: measurement
@@ -425,6 +439,7 @@ part is the `slave` value: 2 is inverter index 0, 3 is index 1, and 4 is index 2
         address: 84
         input_type: holding
         data_type: int16
+        nan_value: -32768
         unit_of_measurement: W
         device_class: power
         state_class: measurement
@@ -449,6 +464,7 @@ part is the `slave` value: 2 is inverter index 0, 3 is index 1, and 4 is index 2
         address: 84
         input_type: holding
         data_type: int16
+        nan_value: -32768
         unit_of_measurement: W
         device_class: power
         state_class: measurement

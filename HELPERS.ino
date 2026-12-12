@@ -153,7 +153,7 @@ void dispatchCommands() {
   }
   if (actionFlag.exchange(0) == 10) {
     delay(2000);
-    write_eeprom();
+    saveReturnUrl();
     ESP.restart();
   }
   if (mqttChanged.exchange(false)) {

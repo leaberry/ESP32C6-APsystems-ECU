@@ -65,7 +65,3 @@ void sendNO() {
   snprintf(cmd, sizeof(cmd), "2401FFFF1414060001000F1E%sFBFB1100000D6030FBD3000000000000000004010281FEFE", ecuRev);
   sendZB(cmd);
 }
-
-void ZBhardReset() {
-  consoleOut(F("native 802.15.4 radio is managed by the ESP32-C6"));
-}

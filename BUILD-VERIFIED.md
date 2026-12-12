@@ -1,5 +1,53 @@
 # Build and hardware verification
 
+## Verification index
+
+See [Limitations](LIMITATIONS.md) for the current hardware checklist. The dated
+entries below describe the build tested at the time.
+
+| Feature or release | Evidence |
+|---|---|
+| Local review branch based on v1.4.21 | [Storage, commands, telemetry and documentation](#local-review-branch-2026-12-11) |
+| v1.4.21 | [Retained MQTT data](#retained-mqtt-checkpoint-recovery-and-diagnostics-2026-11-18) and [graph file handling](#missing-graph-files-and-spiffs-directory-fallback-2026-11-16) |
+| v1.4.20 and QT2 | [Daylight report](#qt2-daytime-reporter-verification-2026-10-27) and [DC calibration](#qt2-dc-calibration-fixtures-2026-10-25) |
+| Power limits and pairing | [DS3 readback](#issue-30-follow-up-ds3-readback-metadata-2026-10-14) and [pairing fallback](#issue-25-clean-ds3-transport-fallback-2026-09-29) |
+| Polling and logging | [YC600 and QS1](#issue-24-yc600qs1-checksum-regression-2026-09-22) and [flight recorder](#integrated-recorder-and-clear-logs-action-2026-09-21) |
+| v1.4.14 | [Issue 17](#issue-17-reporter-verification-2026-09-16-v1414) and [issue 11](#issue-11-reporter-verification-2026-09-13-v1414) |
+| Setup and recovery | [Settings restore](#settings-backup-and-restore-2026-09-12), [ECU identity](#guarded-ecu-identity-generation-2026-09-12) and [live hardware](#live-hardware-evidence) |
+
+## Local review branch (2026-12-11)
+
+This branch starts at `fe8f37d`. It keeps the v1.4.21 version string. Use the
+Git commit to distinguish it from the published release.
+
+All 34 Python checks and 10 JavaScript checks passed locally. Host tests
+covered short writes, recovery between renames, invalid and duplicate dates,
+a backward clock change, slot deletion, old journal conversion, conflicting
+commands, interrupted uploads, incomplete fleet readings and a disconnected
+broker during multi-inverter polling. The MQTT tests also used the installed
+PubSubClient 2.8 packet reader and writer.
+
+The local builds use ESP32 core 3.3.8. The installed Git dependencies were
+AsyncTCP `fd296a703104463c841d8711de3d5f63ea8ffb14`, ESPAsyncWebServer
+`d009eff9ee94f92beccdf5812d89ec79aa44a6c1` and sunMoon
+`e4683ff1cee241e775fe8923e90ef18533ab8e73` with the same `Time.h` removal
+as CI.
+
+Both layouts compiled. Each application binary was 1,683,312 bytes with
+119,032 bytes of static globals. The generated 8 MB table has two 3,145,728-byte
+slots at `0x10000` and `0x310000`. The 4 MB table has one 3,538,944-byte
+factory slot at `0x10000`. Both images fit. The CLI's reported 16 MiB
+maximum does not represent the available slot space.
+
+The local link check resolved 101 links in 23 Markdown files. All five
+Home Assistant YAML snippets parsed. The five power sensor examples map
+`-32768` to unknown. This was a syntax and configuration check only.
+
+No board was flashed. Physical power interruption, USB recovery, real grid
+writes, radio timing, live broker persistence and Home Assistant behavior
+still need hardware or integration tests. The earlier USB documentation edit
+also involved no USB writes or power-loss tests.
+
 ## Retained MQTT checkpoint recovery and diagnostics (2026-11-18)
 
 The reporter confirms that the history warning disappeared on the latest
