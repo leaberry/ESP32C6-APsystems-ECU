@@ -40,7 +40,7 @@ size_t strlcpy(char *d,const char *s,size_t n){snprintf(d,n,"%s",s);return strle
 struct WiFiClient{virtual int read(){return 42;}bool stopped=false;void stop(){stopped=true;}};
 struct IPAddress{String toString(){return "192.0.2.1";}};
 const int WL_CONNECTED=3;
-struct {int status(){return WL_CONNECTED;} int RSSI(){return -50;} IPAddress localIP(){return {};}}WiFi;
+struct {int link=WL_CONNECTED;int status(){return link;} int RSSI(){return -50;} IPAddress localIP(){return {};}}WiFi;
 struct Message{std::string topic,payload;bool retained;};
 struct PubSubClient {
  bool up=false,dropEcho=false,failPublish=false;std::string current,data;bool retain;
@@ -53,9 +53,11 @@ struct PubSubClient {
  bool connected(){return up&&!network.stopped;}
  void disconnect(){up=false;incoming.clear();subscriptions.clear();}
  void setCallback(decltype(callback) f){callback=f;}
- void setKeepAlive(int){} void setSocketTimeout(int){} bool canAllocate=true;bool setBufferSize(int){return canAllocate;}
+ void setKeepAlive(int){} void setSocketTimeout(int){}
+ bool canAllocate=true;int allocations=0,connects=0;
+ bool setBufferSize(int size){assert(size==8448);++allocations;return canAllocate;}
  void setServer(const char*,int){}
- bool connect(const char*,const char*,const char*,const char*,int,bool,const char*){up=true;network.stopped=false;return true;}
+ bool connect(const char*,const char*,const char*,const char*,int,bool,const char*){++connects;up=true;network.stopped=false;return true;}
  bool subscribe(const char *t){if(failSubscribe)return false;subscriptions.push_back(t);if(retained.count(t))incoming.push_back({t,retained[t],true});return true;}
  bool publish(const char *t,const char *p,bool r=false){
   if(!connected()||failPublish)return false;
@@ -113,12 +115,48 @@ void probe(){JsonDocument d;d["probe"]=haSession;haPublishJson(haBase+"/energy",
 void energyReconnect(){haClient.connect("test","","","",0,false,"");haEnergyReconnect();haClient.incoming.clear();haClient.subscriptions.clear();haSession=String(++randomValue);haClient.subscribe((haBase+"/energy").c_str());probe();}
 void ack(){haEnergyCommit();drain();}
 void command(const std::string &body){String t=haBase+"/inverter/"+Inv_Prop[0].invSerial+"/limit/set";haReceive(t.data(),(uint8_t*)body.data(),body.size());}
-int main(){
+// Start near millis() rollover and fail twice. The broker already holds 4 Wh.
+void testBufferRetry() {
+ haEnabled=haConfigured=false;
+ haBegin();haLoop();
+ assert(!haClient.allocations&&!haClient.connects&&!haWaitingForBuffer());
+ haEnabled=haConfigured=true;
+ tick=UINT32_MAX-15000;
+ haClient.canAllocate=false;
+ haBegin();
+ const String energy=haBase+"/energy";
+ const std::string saved=R"({"version":1,"ecu":"123456789ABC","producer":"0000000000000000","sequence":2,"session":"old","total_mwh":4000,"meters":[{"serial":"408000000001","mwh":4000}]})";
+ haClient.retained[energy]=saved;
+ haLoop();
+ assert(!haClient.connected()&&!haBufferReady&&haClient.allocations==1);
+ assert(haEnergyDiagnostics().find("mqtt_buffer_unavailable")!=String::npos);
+ haEnergyCredit(0,0.5);
+ tick+=29999;haLoop();assert(haClient.allocations==1);
+ ++tick;WiFi.link=0;haLoop();assert(haClient.allocations==1);
+ WiFi.link=WL_CONNECTED;haLoop();assert(haClient.allocations==2);
+ haClient.canAllocate=true;
+ haEnergyCredit(0,0.75);
+ tick+=29999;haLoop();
+ assert(haClient.allocations==2&&haClient.connects==0&&haClient.published.empty());
+ assert(haClient.retained[energy]==saved&&!haEnergyCorrupt);
+ assert(haEnergyDiagnostics().find("retry every 30 seconds")!=std::string::npos);
+ assert(haEnergyDiagnostics().find("Reset a corrupt")==String::npos);
+ ++tick;haLoop();
+ assert(haBufferReady&&haClient.connected()&&haClient.connects==1&&haClient.allocations==3);
+ assert(haEnergyDiagnostics().find("mqtt_buffer_unavailable")==String::npos);
+ assert(haClient.retained[energy]==saved&&!haMeterReady);
+ drain();
+ assert(haMeterReady&&haMeter.aggregate==4000);
+ ack();assert(haMeter.aggregate==5250);
+ haClient.disconnect();tick+=30000;haLoop();drain();ack();
+ assert(haClient.connected()&&haClient.allocations==3&&haMeter.aggregate==5250);
+ std::cout<<"HA buffer retry, retained baseline and pending energy passed\n";
+}
+int main(int argc,char**){
  strcpy(Inv_Prop[0].invSerial,"408000000001");strcpy(Inv_Prop[1].invSerial,"408000000002");
  for(int i=0;i<2;++i){strcpy(Inv_Prop[i].invLocation,"Roof");Inv_Prop[i].conPanels[0]=true;polled[i]=true;desiredThrottle[i]=-1;}
- haClient.canAllocate=false;haBegin();haLoop();
- assert(!haClient.connected() && haEnergyCorrupt && !haBufferReady);
- haClient.canAllocate=true;haBegin();haClient.up=true;haSession="first";energyReconnect();assert(!haMeterReady);ack();assert(haMeterReady&&haMeter.aggregate==0);
+ if(argc>1){testBufferRetry();return 0;}
+ haBegin();assert(haBufferReady&&haClient.allocations==1);haClient.up=true;haSession="first";energyReconnect();assert(!haMeterReady);ack();assert(haMeterReady&&haMeter.aggregate==0);
  haEnergyCredit(0,1.25);haEnergyCredit(1,2.5);assert(haMeter.aggregate==0);ack();assert(haMeter.aggregate==3750);
  // Broker accepted a checkpoint but its echo was lost. Same RAM must not double count.
  haEnergyCredit(0,1);haClient.dropEcho=true;haEnergyCommit();assert(haMeter.aggregate==3750);
@@ -299,3 +337,4 @@ with tempfile.TemporaryDirectory() as tmp:
  p=Path(tmp);(p/'test.cpp').write_text(harness,encoding='utf-8')
  subprocess.run(['g++','-std=c++17','-I'+str(root),'-I'+include,str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
+ subprocess.run([str(p/'test'),'retry'],check=True)

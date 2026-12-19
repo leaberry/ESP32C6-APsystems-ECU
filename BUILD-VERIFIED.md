@@ -8,6 +8,7 @@ entries below describe the build tested at the time.
 | Feature or release | Evidence |
 |---|---|
 | [Issue #44](https://github.com/leaberry/ESP32C6-APsystems-ECU/issues/44) | [Waveshare antenna selection](#waveshare-esp32-c6-zero-b-antenna-2026-12-18) |
+| [Issue #43](https://github.com/leaberry/ESP32C6-APsystems-ECU/issues/43) | [MQTT memory recovery](#home-assistant-mqtt-memory-recovery-2026-12-18) |
 | v1.5.0 | [Graph migration](#graph-migration-2026-12-12) and [first local images](#v150-local-build-2026-12-11) |
 | Local review branch based on v1.4.21 | [Storage, commands, telemetry and documentation](#local-review-branch-2026-12-11) |
 | v1.4.21 | [Retained MQTT data](#retained-mqtt-checkpoint-recovery-and-diagnostics-2026-11-18) and [graph file handling](#missing-graph-files-and-spiffs-directory-fallback-2026-11-16) |
@@ -36,6 +37,23 @@ check the radio, keep the board and access point in fixed positions, attach
 a suitable external antenna and compare Wi-Fi RSSI and inverter polling
 after restarting with each selection. The preset alone doesn't establish
 the cause of the intermittent slow pages or HTTP 401 responses in issue #44.
+
+## Home Assistant MQTT memory recovery (2026-12-18)
+
+The new host test reproduced a permanent disconnect on v1.5.0 when the
+ECU couldn't allocate its MQTT buffer at startup. With the fix, the test
+forced two allocation failures across a timer rollover and a Wi-Fi outage.
+The client connected on the next 30-second retry. It added 1.25 Wh counted
+in RAM to the broker's 4 Wh and still reported 5.25 Wh after reconnecting.
+
+All 34 Python and 10 JavaScript suites passed. A separate host run used
+PubSubClient's `setBufferSize` with simulated allocation failures under
+AddressSanitizer and UndefinedBehaviorSanitizer. Both the 4 MB and 8 MB
+layouts compiled with ESP32 core 3.3.8. The partition tables matched the
+release layouts.
+
+These tests used an in-memory broker. We haven't tested recovery on an
+ESP32-C6 with a live broker or confirmed what caused issue #43.
 
 ## Graph migration (2026-12-12)
 
