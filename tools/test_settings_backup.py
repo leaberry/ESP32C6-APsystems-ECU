@@ -274,6 +274,30 @@ int main(){
  Preferences moved;assert(moved.begin(POWER_LIMIT_NAMESPACE,true));
  assert(loadSlotLimit(moved,"maxPwr0","222222222222")==225);
  assert(loadSlotLimit(moved,"maxPwr1","333333333333")==-1);
+ // The Zero-B preset must survive staging, startup and a fresh export.
+ for(int mode : {1,2}){
+  init();
+  JsonVariant a=sample["payload"]["antenna"];
+  a["mode"]=mode;a["board"]=2;a["selectPin"]=7;a["enablePin"]=-1;
+  settingsSeal(sample);
+  assert(settingsValidate(sample)&&settingsStageRestore(sample)&&settingsRestoreBoot());
+  AntennaSettings loaded;assert(antennaLoad(loaded));
+  assert(loaded.mode==mode&&loaded.board==2&&loaded.selectPin==7&&loaded.enablePin==-1);
+  assert(loaded.externalHigh&&!loaded.enableHigh);
+  JsonDocument exported;assert(settingsBuildBackup(exported)&&settingsValidate(exported));
+  assert(exported["payload"]["antenna"]["board"]==2);
+  assert(exported["payload"]["antenna"]["mode"]==mode);
+  for(int bad=0;bad<5;++bad){
+   JsonDocument changed=exported;
+   JsonVariant wiring=changed["payload"]["antenna"];
+   if(bad==0)wiring["selectPin"]=14;
+   if(bad==1)wiring["enablePin"]=3;
+   if(bad==2)wiring["externalHigh"]=false;
+   if(bad==3)wiring["enableHigh"]=true;
+   if(bad==4)wiring["board"]=3;
+   settingsSeal(changed);assert(!settingsValidate(changed));
+  }
+ }
  // QT2 survives backup/restore with all four physical inputs.
  init();sample["payload"]["inverters"][0]["type"]=3;
  for(int i=0;i<4;++i)sample["payload"]["inverters"][0]["panels"][i]=true;

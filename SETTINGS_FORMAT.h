@@ -90,13 +90,15 @@ inline bool settingsFormatValid(JsonDocument &doc, int button, int led) {
   size_t len=strlen(hostname);
   for(size_t i=0;i<len;++i) if (!((hostname[i]>='a'&&hostname[i]<='z')||
       (hostname[i]>='0'&&hostname[i]<='9')||(hostname[i]=='-'&&i&&i+1<len))) return false;
-  if (!settingsInt(a["mode"],0,2) || !settingsInt(a["board"],0,1) ||
+  if (!settingsInt(a["mode"],0,2) || !settingsInt(a["board"],0,ANTENNA_ZERO_B) ||
       !settingsInt(a["selectPin"],-1,30) || !settingsInt(a["enablePin"],-1,30) ||
       !a["externalHigh"].is<bool>() || !a["enableHigh"].is<bool>()) return false;
   AntennaSettings antenna=settingsAntenna(a);
-  // Presets must contain their canonical GPIO values too.
-  if (!antenna.board && (antenna.selectPin!=14 || antenna.enablePin!=3 ||
-      !antenna.externalHigh || antenna.enableHigh)) return false;
+  // Reject backups whose wiring disagrees with the selected preset.
+  AntennaSettings expected=antenna;
+  antennaPreset(expected);
+  if (antenna.selectPin!=expected.selectPin || antenna.enablePin!=expected.enablePin ||
+      antenna.externalHigh!=expected.externalHigh || antenna.enableHigh!=expected.enableHigh) return false;
   if (!validAntennaSettings(antenna,button,led)) return false;
   if (!p["inverters"].is<JsonArrayConst>() || p["inverters"].size()!=b["inverterCount"].as<size_t>() ||
       !p["peers"].is<JsonArrayConst>() || p["peers"].size()>64) return false;

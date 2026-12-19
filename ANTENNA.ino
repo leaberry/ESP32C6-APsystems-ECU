@@ -12,7 +12,7 @@ bool antennaLoad(AntennaSettings &s) {
       !doc["mode"].is<int>() || !doc["board"].is<int>()) return false;
   s.mode = doc["mode"].as<int>();
   s.board = doc["board"].as<int>();
-  if (s.board == 1 && s.mode != 0) {
+  if (s.board == ANTENNA_ADVANCED && s.mode != 0) {
     if (!doc["selectPin"].is<int>() || !doc["enablePin"].is<int>() ||
         !doc["externalHigh"].is<bool>() || !doc["enableHigh"].is<bool>()) return false;
     s.selectPin = doc["selectPin"].as<int>();
@@ -69,8 +69,9 @@ void antennaPage(AsyncWebServerRequest *request) {
   page += F("<p>These are saved settings. Restart after saving to apply them. Connect a suitable antenna before selecting External.</p>");
   String form = FPSTR(ANTENNA_FORM);
   for (int i = 0; i < 3; ++i) form.replace("{mode" + String(i) + "}", s.mode == i ? "selected" : "");
-  for (int i = 0; i < 2; ++i) {
+  for (int i = 0; i <= ANTENNA_ZERO_B; ++i)
     form.replace("{board" + String(i) + "}", s.board == i ? "selected" : "");
+  for (int i = 0; i < 2; ++i) {
     form.replace("{external" + String(i) + "}", s.externalHigh == bool(i) ? "selected" : "");
     form.replace("{enable" + String(i) + "}", s.enableHigh == bool(i) ? "selected" : "");
   }
@@ -96,7 +97,7 @@ void antennaHandleSave(AsyncWebServerRequest *request) {
   AntennaSettings s;
   bool valid = antennaFormInt(request, "mode", s.mode);
   if (s.mode != 0) valid = valid && antennaFormInt(request, "board", s.board);
-  if (valid && s.mode != 0 && s.board == 1) {
+  if (valid && s.mode != 0 && s.board == ANTENNA_ADVANCED) {
     int external = 0, enable = 0;
     valid = antennaFormInt(request, "selectPin", s.selectPin) &&
         antennaFormInt(request, "externalHigh", external) && external <= 1;

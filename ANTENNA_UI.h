@@ -11,9 +11,10 @@ const char ANTENNA_FORM[] PROGMEM = R"ant(
 <div id="boardFields" class="field full"><label for="board">Board</label>
 <select id="board" name="board" onchange="antennaFields()">
 <option value="0" {board0}>Seeed Studio XIAO ESP32-C6</option>
+<option value="2" {board2}>Waveshare ESP32-C6-Zero-B</option>
 <option value="1" {board1}>Advanced</option></select>
 <p id="boardPhoto"><a href="https://files.seeedstudio.com/wiki/SeeedStudio-XIAO-ESP32C6/img/XIAO_ESP32-C6_front_pinout.png" target="_blank" rel="noopener noreferrer">View XIAO ESP32-C6 board photo</a></p>
-<span class="help" id="presetHelp">Uses the manufacturer's antenna switch settings. Select Advanced only for a different switch wiring.</span></div>
+<p id="zeroHelp">GPIO7 selects the onboard ceramic antenna or the IPEX 4 connector. This preset is for the <a href="https://docs.waveshare.com/ESP32-C6-Zero-B?variant=ESP32-C6-Zero-B" target="_blank" rel="noopener noreferrer">Waveshare ESP32-C6-Zero-B</a> only.</p></div>
 <fieldset id="advanced" class="field full"><legend>Advanced antenna wiring</legend>
 <p>Use ESP32-C6 GPIO numbers, not board labels such as D3. Check your board schematic. Reserved flash, USB, serial, boot, LED and button pins cannot be selected.</p>
 <div class="field"><label for="selectPin">Antenna select GPIO</label><input id="selectPin" name="selectPin" type="number" min="0" max="23" step="1" required value="{selectPin}"></div>
@@ -26,14 +27,15 @@ const char ANTENNA_FORM[] PROGMEM = R"ant(
 <script>
 function antennaFields(){
   const managed=document.getElementById('mode').value!=='0';
-  const advanced=managed&&document.getElementById('board').value==='1';
+  const board=document.getElementById('board').value;
+  const advanced=managed&&board==='1';
   const enable=advanced&&document.getElementById('useEnable').checked;
   document.getElementById('boardFields').style.display=managed?'flex':'none';
   document.getElementById('board').disabled=!managed;
   document.getElementById('advanced').style.display=advanced?'block':'none';
   document.getElementById('advanced').disabled=!advanced;
-  document.getElementById('boardPhoto').style.display=advanced?'none':'block';
-  document.getElementById('presetHelp').style.display=advanced?'none':'block';
+  document.getElementById('boardPhoto').style.display=managed&&board==='0'?'block':'none';
+  document.getElementById('zeroHelp').style.display=managed&&board==='2'?'block':'none';
   document.getElementById('enableFields').style.display=enable?'block':'none';
   document.getElementById('enablePin').disabled=!enable;
   document.getElementById('enableHigh').disabled=!enable;
