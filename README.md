@@ -140,15 +140,22 @@ its setup access point.
 
 ### Choose an antenna, if needed
 
-**Menu > Antenna** starts at **Unmanaged**, which leaves antenna pins alone.
-For a supported switched-antenna board, select **Internal** or **External**, then
-choose its board name. The page includes a photo link to help identify it.
+**Menu > Antenna** defaults to **Unmanaged**. This leaves the antenna pins
+alone. On the Waveshare ESP32-C6-Zero-B, the onboard antenna works by default.
 
-The **Seeed Studio XIAO ESP32-C6** preset uses GPIO3 LOW to enable the switch,
-and GPIO14 LOW for internal or HIGH for external. **Advanced** lets you enter
-chip GPIO numbers, polarity and an optional enable pin. Use that only with the
-board's schematic. Save and restart. Connect an external antenna before
-selecting External. Do not copy GPIO settings from a different board.
+To control the switch, connect a suitable external antenna before choosing
+**External**. Select **Internal** or **External**, choose your exact board,
+save and restart the ECU.
+
+| Board | Internal | External | Enable pin |
+|---|---|---|---|
+| Seeed Studio XIAO ESP32-C6 | GPIO14 LOW | GPIO14 HIGH | GPIO3 LOW |
+| [Waveshare ESP32-C6-Zero-B](https://docs.waveshare.com/ESP32-C6-Zero-B?variant=ESP32-C6-Zero-B) | GPIO7 LOW (ceramic) | GPIO7 HIGH (IPEX 4) | None |
+
+The Zero-B preset is specific to the **-B** model. For other boards, use
+**Advanced** only if you know the chip GPIO numbers, polarity and any enable
+pin from the board's schematic. Keep your previous settings backup if you
+use the new preset. Firmware 1.5.0 can't import backups containing it.
 
 ## Add and pair inverters
 

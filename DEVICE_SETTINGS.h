@@ -37,9 +37,12 @@ inline bool validNtpServer(const char *host) {
   return host[n-1] != '-'; // A trailing dot is a valid fully qualified name.
 }
 
+// These IDs are stored in NVS and settings backups.
+enum AntennaBoard { ANTENNA_XIAO = 0, ANTENNA_ADVANCED = 1, ANTENNA_ZERO_B = 2 };
+
 struct AntennaSettings {
   int mode = 0; // 0 unmanaged, 1 internal, 2 external
-  int board = 0; // 0 XIAO ESP32-C6, 1 Advanced
+  int board = ANTENNA_XIAO;
   int selectPin = 14;
   int enablePin = 3; // -1 means no enable pin
   bool externalHigh = true;
@@ -47,8 +50,12 @@ struct AntennaSettings {
 };
 
 inline void antennaPreset(AntennaSettings &s) {
-  if (s.board == 0) {
+  if (s.board == ANTENNA_XIAO) {
     s.selectPin = 14; s.enablePin = 3;
+    s.externalHigh = true; s.enableHigh = false;
+  } else if (s.board == ANTENNA_ZERO_B) {
+    // R12 pulls the Zero-B switch LOW for the onboard ceramic antenna.
+    s.selectPin = 7; s.enablePin = -1;
     s.externalHigh = true; s.enableHigh = false;
   }
 }
@@ -62,7 +69,7 @@ inline bool antennaPinAllowed(int pin, int button, int led) {
 }
 
 inline bool validAntennaSettings(const AntennaSettings &s, int button, int led) {
-  if (s.mode < 0 || s.mode > 2 || s.board < 0 || s.board > 1) return false;
+  if (s.mode < 0 || s.mode > 2 || s.board < 0 || s.board > ANTENNA_ZERO_B) return false;
   if (!s.mode) return true;
   return antennaPinAllowed(s.selectPin, button, led) &&
       (s.enablePin == -1 || (antennaPinAllowed(s.enablePin, button, led) &&
