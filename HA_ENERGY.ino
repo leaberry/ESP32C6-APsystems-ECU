@@ -1,6 +1,7 @@
 #include "HA_MODEL.h"
 extern PubSubClient haClient;
 extern String haBase,haSession;
+bool haWaitingForBuffer();
 bool haPublishJson(const String &topic,JsonDocument &doc,bool retained);
 // RAM counters are recovered and checkpointed through retained MQTT messages.
 // No telemetry, counter, or discovery journal is written to ECU flash.
@@ -28,9 +29,13 @@ const char *haEnergyStatus() {
 String haEnergyDiagnostics() {
   String report="\nHome Assistant MQTT energy: ";report+=haEnergyStatus();
   report+="\nEnergy checkpoint topic: ";report+=haBase+"/energy";
-  report+="\nEnergy checkpoint error: ";report+=haEnergyError[0]?haEnergyError:"none";
+  report+="\nEnergy checkpoint error: ";
+  if (haEnergyError[0]) report+=haEnergyError;
+  else if (haWaitingForBuffer()) report+="mqtt_buffer_unavailable";
+  else report+="none";
   report+="\nLast energy payload bytes: ";report+=String((unsigned long)haEnergyReceivedBytes);
   report+="\nEnergy checkpoint recovered: ";report+=haEnergySeen?"yes":"no";
+  if (haWaitingForBuffer()) report+="\nMQTT buffer allocation will retry every 30 seconds while Wi-Fi is connected.";
   if(haEnergyCorrupt)report+="\nEnergy updates are blocked. ECU statistics resets and HA restarts do not clear the broker checkpoint. See HomeAssistant.md, Reset a corrupt MQTT energy checkpoint.";
   return report;
 }

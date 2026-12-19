@@ -16,6 +16,7 @@ public:
 };
 static HaNetwork haNetwork;
 static bool haBufferReady = false;
+static constexpr uint32_t HA_RETRY_MS = 30000;
 PubSubClient haClient(haNetwork);
 String haBase,haSession;
 static String haConnectedBroker,haControlSession;
@@ -290,27 +291,37 @@ bool haDiscoverOne() {
   ++haDiscoveryCursor;return haDiscoveryCursor>=inverterCount;
 }
 
-void haBegin() {
+bool haWaitingForBuffer() {
+  return (haEnabled || haConfigured) && !haBufferReady;
+}
 
+void haBegin() {
   for(auto &status:haControlStatus)status="idle";
   haBase="aps_ecu/"+String(ECU_ID);
   haRegistry["topics"].to<JsonArray>();haEnergyBegin();
   haClient.setCallback(haReceive);haClient.setKeepAlive(30);haClient.setSocketTimeout(2);
   if (haEnabled || haConfigured) {
     haBufferReady = haClient.setBufferSize(HA_PACKET_BYTES);
-    if (!haBufferReady) haEnergyBlock("mqtt_buffer_unavailable");
+    if (!haBufferReady) haNextConnect = millis() + HA_RETRY_MS;
   }
 }
 
 void haLoop() {
-  if (!haBufferReady || (!haEnabled && !haConfigured) || haDisabledDone) return;
+  if ((!haEnabled && !haConfigured) || haDisabledDone) return;
   uint32_t now=millis();
   if(haClient.connected()&&haConnectedBroker!=haBrokerKey()) {
     haPublishText(haBase+"/status","offline",true);haClient.disconnect();
   }
   if(!haClient.connected()) {
     if(WiFi.status()!=WL_CONNECTED||((int32_t)(now-haNextConnect)<0))return;
-    haNextConnect=now+30000;haClient.setServer(Mqtt_Broker,atoi(Mqtt_Port));
+    haNextConnect = now + HA_RETRY_MS;
+    // Keep counting in RAM while memory is scarce. A smaller buffer could
+    // silently drop the retained checkpoint and overwrite the broker's total.
+    if (!haBufferReady) {
+      haBufferReady = haClient.setBufferSize(HA_PACKET_BYTES);
+      if (!haBufferReady) return;
+    }
+    haClient.setServer(Mqtt_Broker,atoi(Mqtt_Port));
     char session[17];snprintf(session,sizeof(session),"%08lX%08lX",(unsigned long)esp_random(),(unsigned long)esp_random());haSession=session;
     String clientId="aps-ha-"+String(ECU_ID),status=haBase+"/status";
     if(!haClient.connect(clientId.c_str(),Mqtt_Username,Mqtt_Password,status.c_str(),1,true,"offline"))return;
