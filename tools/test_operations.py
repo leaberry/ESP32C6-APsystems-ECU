@@ -53,6 +53,18 @@ int main(){
     assert(op.slot==(a?0:1) && op.watts==(a?220:330));
     operations.finish();
   }
+  {
+    StateLock lock(stateMutex);
+    {
+      PollWait wait(lock);
+      std::thread other([]{
+        StateLock snapshot(stateMutex,std::try_to_lock);
+        assert(snapshot && pollWaiting && !RosterEdit{}.acquired);
+      });
+      other.join();
+    }
+    assert(lock.owns_lock() && !pollWaiting);
+  }
   RosterEdit edit;
   assert(edit.acquired && !operations.submit(Job::GridRestore,1));
 }

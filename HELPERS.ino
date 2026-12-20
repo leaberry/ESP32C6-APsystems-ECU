@@ -69,7 +69,7 @@ void applyOperatorLimit(int whichInv) {
   }
 }
     
-void runOperation(const Operation &op) {
+void runOperation(const Operation &op, StateLock &lock) {
   if (!Operations::current(op)) {
     if (op.job == Job::Pair) pendingPairInverter = -1;
     consoleOut("Command cancelled because the inverter changed");
@@ -95,7 +95,7 @@ void runOperation(const Operation &op) {
       break;
     case Job::Files: showDir(); break;
     case Job::Poll:
-      polling(op.slot);
+      polling(op.slot, lock);
       if (polled[op.slot]) inverterInfoMaybeQuery(op.slot);
       eventSend(2);
       break;
@@ -136,10 +136,10 @@ void runOperation(const Operation &op) {
   }
 }
 
-void dispatchCommands() {
+void dispatchCommands(StateLock &lock) {
   Operation op;
   if (operations.claim(op)) {
-    runOperation(op);
+    runOperation(op, lock);
     operations.finish();
     return;
   }

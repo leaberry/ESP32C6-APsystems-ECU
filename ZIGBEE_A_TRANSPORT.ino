@@ -800,14 +800,17 @@ char *readZB(char out[]) {
 
 // Poll broadcasts can produce replies from every inverter on the PAN. Keep
 // all validated telemetry, independently of the strict control-command reader.
-uint16_t readPollReplies(uint16_t wanted, uint16_t accepted, uint32_t since) {
+uint16_t readPollReplies(uint16_t wanted, uint16_t accepted, uint32_t since, StateLock &lock) {
   if (!apsRxQueue) return accepted;
   const uint32_t started = millis();
   while ((accepted & wanted) != wanted) {
     const uint32_t elapsed = millis() - started;
     if (elapsed >= 3200) break;
     ApsRxFrame f = {};
-    if (xQueueReceive(apsRxQueue, &f, pdMS_TO_TICKS(3200 - elapsed)) != pdTRUE) break;
+    {
+      PollWait wait(lock);
+      if (xQueueReceive(apsRxQueue, &f, pdMS_TO_TICKS(3200 - elapsed)) != pdTRUE) break;
+    }
     if ((int32_t)(f.receivedAt - since) < 0) { pollDiagnosticsCount(PD_STALE); continue; }
     if (f.pan != rawCurrentPan || f.cluster != 0x0106 ||
         f.sourceEp != 0x14 || f.destEp != 0x14) { pollDiagnosticsCount(PD_UNEXPECTED); continue; }

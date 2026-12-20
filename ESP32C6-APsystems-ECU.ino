@@ -147,7 +147,7 @@ void loop() {
           getTijd(); // retrieve time and recalculate the switch times
   }
  #endif
-       { StateLock lock(stateMutex); haLoop(); }
+       haLoop();
        if (Mqtt_Format) {
          StateLock lock(stateMutex);
          MQTT_Client.loop();
@@ -173,8 +173,9 @@ void loop() {
 
   {
     StateLock lock(stateMutex);
-    dispatchCommands();
-    pollSchedulerLoop();
+    dispatchCommands(lock);
+    maintenanceLoop();
+    if (!operations.busy() && !actionFlag) pollSchedulerLoop(lock);
     ssPublishSnapshot(false);
     if (Mqtt_Format && !operations.busy())
       legacyOutbox.drain(MQTT_Client, mqttConnect, millis(), pollingRoundInProgress());

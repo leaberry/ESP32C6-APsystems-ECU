@@ -10,6 +10,8 @@ harness = r'''
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
+#include <cstdio>
 #include <map>
 #include <string>
 #include <vector>
@@ -30,7 +32,11 @@ size_t strlcpy(char*d,const char*s,size_t n){if(n){strncpy(d,s,n);d[n-1]=0;}retu
 struct Param {String text;String value(){return text;}};
 struct IP {String toString(){return "local";}};
 struct Client {IP remoteIP(){return {};}};
-struct AsyncWebServerRequest {
+struct AsyncWebServerRequest:std::enable_shared_from_this<AsyncWebServerRequest> {
+ bool hasHeader(const char*n){return params.count(n);}
+ std::weak_ptr<AsyncWebServerRequest> pause(){return shared_from_this();}
+ void redirect(const char*){status=302;}
+ void send(int n,const char*,const String&s){status=n;message=s;}
  void *_tempObject=nullptr; bool authorized=true; int status=0; String message;
  std::map<std::string,Param> params; std::function<void()> disconnect;
  ~AsyncWebServerRequest(){if(disconnect)disconnect();free(_tempObject);}
@@ -49,8 +55,15 @@ bool otaAvailable=true, saveOk=true; int saves=0;
 const void*esp_ota_get_next_update_partition(void*){return otaAvailable?&otaAvailable:nullptr;}
 constexpr int YC600_MAX_NUMBER_OF_INVERTERS=4;
 #include <mutex>
-using StateLock=std::unique_lock<std::mutex>;
-std::mutex stateMutex;
+#include <thread>
+#include <atomic>
+std::atomic<int> sleeps{0};
+std::atomic<bool> released{false};
+bool transient=false;
+void delay(int ms){
+ assert(ms==5);++sleeps;
+ if(transient)while(!released)std::this_thread::yield();
+}
 uint32_t retiredToday=0,energyTodayWh[4]={1};
 bool energySaveTodayCheckpoint(String &s){++saves;s="Checkpoint failed";return saveOk;}
 struct {size_t getFreeSketchSpace(){return 4000000;}} ESP;
@@ -68,6 +81,20 @@ void mqttConfigDocument(JsonDocument&d){d.set(current);}
 bool replaceJson(const char*,const JsonDocument &d){++configWrites;if(!configSaveOk)return false;saved.set(d);return true;}
 bool haPrefixValid(const char*s){return *s && strlen(s)<=48 && !strpbrk(s,"+# ");}
 '''
+harness+=r'''
+int inverterCount=1,pendingPairInverter=-1,lastPairInverter=-1;
+bool lastPairSucceeded=false;
+struct {char invSerial[13];} Inv_Prop[1]{};
+#include "OPERATION.h"
+uint32_t tick=0;
+uint32_t millis(){return tick;}
+uint32_t esp_random(){return ++tick;}
+using AsyncWebServerRequestPtr=std::weak_ptr<AsyncWebServerRequest>;
+#include "MAINTENANCE.h"
+int restores=0;
+void settingsReceive(AsyncWebServerRequest*r,bool apply){assert(apply&&operations.busy());++restores;r->status=200;}
+'''
+harness+=(root/'MAINTENANCE.ino').read_text(encoding='utf-8')
 ota=(root/'OTA_UPLOAD.ino').read_text(encoding='utf-8-sig')
 mqtt=(root/'MQTT_CONFIG.ino').read_text(encoding='utf-8')
 mqtt=mqtt[mqtt.index('void mqttConfigSaveCombined'):]
@@ -75,6 +102,73 @@ tests=r'''
 void upload(AsyncWebServerRequest&r,bool final=true,size_t index=0){uint8_t data[10]={};otaUploadChunk(&r,"firmware.bin",index,data,10,final);}
 void reset(){Update=Writer{};saves=0;saveOk=true;otaAvailable=true;energyTodayWh[0]=1;remoteDenied=false;}
 int main(){
+ for(bool brief:{false,true}){
+  reset();transient=brief;sleeps=0;released=false;
+  StateLock lock(stateMutex);
+  std::thread t([](){
+   AsyncWebServerRequest r;upload(r);otaUploadComplete(&r);
+   if(transient)assert(r.status==200&&saves==1&&Update.begins==1);
+   else assert(r.status==409&&saves==0&&Update.begins==0&&sleeps==20);
+  });
+  if(brief){while(!sleeps)std::this_thread::yield();lock.unlock();released=true;}
+  t.join();
+ }
+ transient=false;
+ auto prepare=[]{
+   auto r=std::make_shared<AsyncWebServerRequest>();
+   r->params["X-ECU-Prepare"]={"1"};
+   maintenanceQueue(r.get(),MaintenanceJob::Firmware);
+   return r;
+ };
+ {
+   reset();
+   auto missing=std::make_shared<AsyncWebServerRequest>();
+   maintenanceQueue(missing.get(),MaintenanceJob::Firmware);
+   assert(missing->status==400);
+   missing->authorized=false;
+   maintenanceQueue(missing.get(),MaintenanceJob::Save);
+   assert(missing->status==403);
+   auto abandoned=prepare();abandoned.reset();maintenanceLoop();
+   assert(!operations.busy()&&saves==0);
+   auto save=std::make_shared<AsyncWebServerRequest>();
+   maintenanceQueue(save.get(),MaintenanceJob::Save);
+   assert(prepare()->status==409);
+   tick+=7000;maintenanceLoop();assert(save->status==302&&saves==1&&!operations.busy());
+   auto restore=std::make_shared<AsyncWebServerRequest>();
+   assert(operations.reserve());
+   maintenanceQueue(restore.get(),MaintenanceJob::Restore);
+   maintenanceLoop();assert(restores==0);
+   operations.finish();maintenanceLoop();assert(restores==1&&!operations.busy());
+   auto timeout=prepare();tick+=30000;maintenanceLoop();
+   assert(timeout->status==503&&!operations.busy());
+   saveOk=false;auto failed=prepare();maintenanceLoop();
+   assert(failed->status==500&&!operations.busy()&&!Update.begins);
+ }
+ for(bool save:{false,true}){
+   reset();
+   auto r=prepare();
+   if(!save)r->params["saveToday"]={"0"};
+   assert(!r->status&&!Update.begins);tick+=7000;maintenanceLoop();
+   assert(r->status==200&&r->message.size()==16&&operations.busy()&&saves==int(save));
+   assert(prepare()->status==409&&!RosterEdit{}.acquired);
+   { AsyncWebServerRequest wrong;wrong.params["ticket"]={"other"};upload(wrong);otaUploadComplete(&wrong);assert(wrong.status==409&&!Update.begins); }
+   { AsyncWebServerRequest x;x.params["ticket"]={r->message};upload(x);
+     tick+=18000;maintenanceLoop();assert(operations.busy()&&Update.running);
+     otaUploadComplete(&x);assert(x.status==200&&saves==int(save)&&Update.begins==1); }
+   assert(!operations.busy());
+   AsyncWebServerRequest replay;replay.params["ticket"]={r->message};upload(replay);otaUploadComplete(&replay);
+   assert(replay.status==409&&Update.begins==1);
+ }
+ {
+   reset();tick=0xfffffff0;
+   auto stale=prepare();maintenanceLoop();tick+=15000;maintenanceLoop();
+   assert(!operations.busy());
+   AsyncWebServerRequest x;x.params["ticket"]={stale->message};upload(x);otaUploadComplete(&x);
+   assert(x.status==409&&!Update.begins);
+   auto cancel=prepare();maintenanceLoop();
+   {AsyncWebServerRequest y;y.params["ticket"]={cancel->message};upload(y,false);assert(Update.running);}
+   assert(!operations.busy()&&!Update.running&&!Update.ends);
+ }
  {AsyncWebServerRequest r;reset();upload(r);assert(Update.ends==0);otaUploadComplete(&r);assert(Update.ends==1);assert(r.status==200&&saves==1&&Update.begins==1);}
  {AsyncWebServerRequest r;reset();saveOk=false;upload(r);upload(r,true,10);otaUploadComplete(&r);assert(r.status==500&&saves==1&&Update.begins==0&&Update.writes==0);}
  {AsyncWebServerRequest r;reset();r.params["saveToday"]={"0"};saveOk=false;upload(r);otaUploadComplete(&r);assert(r.status==200&&saves==0);}
@@ -109,5 +203,5 @@ int main(){
 '''
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'test.cpp').write_text(harness+ota+mqtt+tests,encoding='utf-8')
- subprocess.run(['g++','-std=c++17','-I'+include,str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ subprocess.run(['g++','-pthread','-std=c++17','-I'+include,'-I'+str(root),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)

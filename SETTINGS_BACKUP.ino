@@ -341,8 +341,7 @@ void settingsReceive(AsyncWebServerRequest *request,bool apply) {
   if(!request->hasHeader("X-ECU-Restore") || request->getHeader("X-ECU-Restore")->value()!="confirmed") {
     request->send(400,"text/plain","Restore confirmation is required.");return;
   }
-  RosterEdit edit;
-  if (!edit.acquired) {request->send(409,"text/plain","ECU busy. Retry shortly.");return;}
+  // maintenanceLoop holds stateMutex and has reserved the operation slot.
   portENTER_CRITICAL(&settingsStageMux);
   bool acquired=!settingsStageBusy; if(acquired) settingsStageBusy=true;
   portEXIT_CRITICAL(&settingsStageMux);
@@ -357,9 +356,13 @@ void settingsReceive(AsyncWebServerRequest *request,bool apply) {
     p.remove("antenna");settingsAntennaDocument(p["antenna"].to<JsonObject>(),antenna);
   }
   settingsSeal(doc);
-  good=good && settingsValidate(doc) && energyBindHistory() && settingsStageRestore(doc);
+  String message;
+  good=good && settingsValidate(doc) && energyBindHistory();
+  bool checkpointFailed=good && !checkpointIfNeeded(message);
+  good=good && !checkpointFailed && settingsStageRestore(doc);
   if(!good) {
     portENTER_CRITICAL(&settingsStageMux);settingsStageBusy=false;portEXIT_CRITICAL(&settingsStageMux);
+    if(checkpointFailed) return request->send(500,"text/plain",message);
     request->send(500,"text/plain","Could not stage the restore. Current settings remain active; check storage and retry.");return;
   }
   request->send(200,"text/plain","Settings restore staged. Restarting to apply it. Sign in using the administrator password from the backup. Production history is unchanged.");
@@ -369,6 +372,6 @@ void settingsReceive(AsyncWebServerRequest *request,bool apply) {
 void settingsRoutes() {
   server.on("/settings/backup",HTTP_GET,settingsDownload);
   server.on("/settings/validate",HTTP_POST,[](AsyncWebServerRequest *r){settingsReceive(r,false);},nullptr,settingsBody);
-  server.on("/settings/restore",HTTP_POST,[](AsyncWebServerRequest *r){settingsReceive(r,true);},nullptr,settingsBody);
+  server.on("/settings/restore",HTTP_POST,[](AsyncWebServerRequest *r){maintenanceQueue(r,MaintenanceJob::Restore);},nullptr,settingsBody);
   server.on("/settings",HTTP_GET,settingsPage);
 }

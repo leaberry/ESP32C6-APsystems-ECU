@@ -31,7 +31,7 @@
 #include <esp_heap_caps.h>
 #include <esp_system.h>
 #include "PSACrypto.h"
-#define VERSION  "ESP32C6-ECU_v1_5_0"
+#define VERSION  "ESP32C6-ECU_v1_5_1-maint1"
 
 #include <TimeLib.h>
 #include <time.h>
@@ -232,6 +232,7 @@ long  mqtt_lastConnect = 0;
   int lastPairInverter = -1;
   bool lastPairSucceeded = false;
 #include "OPERATION.h"
+#include "MAINTENANCE.h"
   bool timeRetrieved = false;
   int networksFound = 0; // used in the portal
   int datum = 0; //

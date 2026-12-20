@@ -95,6 +95,32 @@ requests get a busy response. The loop releases the reservation on completion
 or cancellation. Editing the roster also requires the state lock used by the
 poller. The editor builds each response with a request-local slot.
 
+`PollWait` releases the state lock during the receive wait and retry delay.
+The poller sets `pollWaiting` under that lock before releasing it. A roster
+edit checks both conditions so a reply cannot land in a different slot.
+The poller reacquires the lock before decoding replies or updating counters.
+
+### Updating firmware and restoring settings
+
+The web server pauses one authenticated request for a daily save, settings
+restore or OTA preparation. The main loop takes the request between radio
+transactions, checks that the client is still connected and reserves the
+operation slot. Requests still waiting after 30 seconds fail when the loop
+next checks them. A second simultaneous maintenance request gets HTTP 409.
+
+For an 8 MB OTA update, send `POST /firmware/prepare?saveToday=1` with
+`X-ECU-Prepare: 1`. After saving any current production the ECU returns a
+single-use ticket. Start the authenticated multipart upload to
+`/firmware/upload?ticket=<ticket>` within 15 seconds. The reservation
+prevents another poll during upload. An unused ticket expires automatically.
+On disconnect the handler aborts an unfinished write and releases the slot.
+Only a complete request can select the new boot image.
+
+Older clients can still post the file directly with `?saveToday=1`. They
+can receive HTTP 409 during a radio transaction. Use the two-step flow to
+wait before sending a file. Never replay an upload automatically after an
+ambiguous network failure.
+
 `STAGED_UPLOAD.h` lets one request write a temporary file. A disconnect
 discards it. The completion callback checks the final length before attempting
 a history restore or grid profile replacement. `DURABLE_FILE.h` keeps the

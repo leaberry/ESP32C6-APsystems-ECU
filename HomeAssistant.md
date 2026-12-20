@@ -234,8 +234,16 @@ It includes the last non-probe payload size without copying the payload or
 broker credentials. A valid restored checkpoint can instead recover the old
 baseline after an ECU MQTT reconnect.
 
-If you see `mqtt_buffer_unavailable`, the ECU couldn't allocate its receive
-buffer and skipped the MQTT connection. Restart it and check available memory.
+If you see `mqtt_buffer_unavailable`, the ECU needs 8,448 contiguous bytes
+for its MQTT receive buffer. While Wi-Fi is connected, it tries again every
+30 seconds. New production stays in RAM until the ECU can reconnect and
+recover the broker's counters. Leave the ECU powered and keep the retained
+checkpoint. If the error persists, check **Largest free 8-bit block** in
+**Menu > Diagnostic snapshot**.
+
+The original v1.5.0 release checked for this buffer only at startup. On that
+build, save today's total before restarting to try again.
+
 For `mqtt_packet_too_large`, inspect the broker's retained inventory and
 energy topics before clearing anything. The client discarded an entire packet,
 including its topic. The ECU blocks updates to both records for this session.
@@ -244,6 +252,24 @@ another 256 bytes for the topic and MQTT headers.
 
 ## MQTT troubleshooting
 
+- **The broker test passes but Home Assistant MQTT is disconnected.** The
+  test uses a temporary client. It checks the login with the form values
+  and skips topic permissions. Check the **Home Assistant MQTT** row under
+  **Radio and services**, then look for **Home Assistant MQTT energy** and
+  **Energy checkpoint error** in **Diagnostic snapshot**.
+- **The broker accepts the login but the ECU keeps retrying.** Compare
+  **HA MQTT attempts** and **HA MQTT successful handshakes** in two snapshots
+  at least 30 seconds apart. The ECU waits up to five seconds for the broker's
+  acknowledgment (CONNACK). A successful MQTT 3.1.1 acknowledgment is four
+  bytes. If **HA MQTT last CONNACK bytes** is zero and the failure is
+  `waiting for CONNACK` with state `-4`, the ECU timed out waiting for the
+  reply. Keep the retained energy and inventory topics intact.
+- **HA MQTT last failure since boot** records the most recent failure even
+  after recovery. Check the current connection under **Radio and services**.
+  A subscription or publication failure identifies the operation the ECU
+  couldn't send. State `0` means the client still considered the session
+  connected at that point. If reporting a problem, share the HA MQTT lines
+  and the broker's timestamps without including passwords or the full snapshot.
 - **No devices:** check broker address, credentials and port on both systems;
   check that HA mode and discovery are enabled and the prefixes match.
 - **Devices appear but energy stays unavailable:** check broker persistence and

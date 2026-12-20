@@ -31,6 +31,10 @@ code = r'''
 #include <iostream>
 #include <string>
 #include <vector>
+#include <mutex>
+using StateLock=std::unique_lock<std::recursive_mutex>;
+static std::recursive_mutex stateMutex;
+#include "POLL_WAIT.h"
 #include "POLL_TELEMETRY.h"
 #include "QT2_PROTOCOL.h"
 using std::min;
@@ -57,7 +61,7 @@ time_t inverterLastPollSuccess[9]={};
 uint32_t now=1000;
 uint32_t millis(){return now;}
 time_t ecuNow(){return now;}
-void delay(uint32_t n){now+=n;}void yield(){} uint32_t esp_random(){return 0;}
+void delay(uint32_t n){assert(pollWaiting);now+=n;}void yield(){} uint32_t esp_random(){return 0;}
 void consoleOut(String){} void diagnosticsAppend(String){}
 String ECU_REVERSE(){return "000000000099";}
 int published[9]={},decodedCount[9]={};
@@ -110,6 +114,7 @@ bool apsRxQueue=true;
 constexpr int pdTRUE=1;
 uint32_t pdMS_TO_TICKS(uint32_t n){return n;}
 int xQueueReceive(bool,ApsRxFrame* f,uint32_t wait){
+ assert(pollWaiting);
  if(queue.empty()){now+=wait;return 0;}*f=queue.front();queue.pop_front();++now;return 1;
 }
 void empty_serial2(){queue.clear();}
@@ -171,6 +176,7 @@ void reset(){
  memset(decodedCount,0,sizeof(decodedCount));pollingRoundBegin();
 }
 int main(){
+ StateLock lock(stateMutex);
  // Full actual DS3 capture from the decoder documentation validates checksum/length.
  const char* captured="703000021300fbfb5cbbbb20000200e6ffff000000000000000006f506f9002e00340360138a17a70024001fffff054206900016f62b0018e451ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff3969fefe";
  std::vector<uint8_t> bytes;
@@ -184,7 +190,7 @@ int main(){
   assert(pollTelemetryValid(f.data,f.len,Inv_Prop[i].invType));
   char saved[13];memcpy(saved,Inv_Prop[i].invSerial,13);
   for(int j=0;j<6;++j)snprintf(Inv_Prop[i].invSerial+2*j,3,"%02X",f.data[j]);
-  reset();onSend=[i](int){queue.push_back(capturedReply(i));};polling(i);
+  reset();onSend=[i](int){queue.push_back(capturedReply(i));};polling(i,lock);
   assert(polled[i] && published[i]==1 && decodedCount[i]==1);
   assert(Inv_Data[i].freq>49 && Inv_Data[i].freq<51);
   memcpy(Inv_Prop[i].invSerial,saved,13);
@@ -201,7 +207,7 @@ int main(){
   assert(pollTelemetryCheck(f.data,f.len,2)==POLL_BAD_CHECKSUM);}
  // Mixed DS3/YC600/QS1 replies, different order, duplicate, and second PAN.
  reset();onSend=[](int i){if(i==0){for(int j:{2,2,3,1,0})queue.push_back(reply(j));}else queue.push_back(reply(i));};
- for(int i=0;i<5;++i)pollingForRound(i);
+ for(int i=0;i<5;++i)pollingForRound(i,lock);
  assert(sends==2&&pollingRoundSucceeded());
  legacyOutbox.drain(MQTT_Client,mqttConnect,now,true);
  assert(!attempts&&!writes);
@@ -226,33 +232,33 @@ int main(){
   f=reply(1);f.receivedAt=999;queue.push_back(f);
   f=reply(1);f.data[5]=0x99;queue.push_back(f);
  };
- pollingForRound(1);assert(sends==2&&!polled[0]&&!polled[1]&&published[1]==0&&!pollingRoundSucceeded());
+ pollingForRound(1,lock);assert(sends==2&&!polled[0]&&!polled[1]&&published[1]==0&&!pollingRoundSucceeded());
  assert(diagCounts[PD_BAD_CHECKSUM]==2&&diagCounts[PD_BAD_LENGTH]==4&&diagCounts[PD_BAD_KIND]==2&&diagCounts[PD_BAD_VALUE]==2);
  assert(diagCounts[PD_STALE]==2&&diagCounts[PD_UNEXPECTED]==8&&diagCounts[PD_DUPLICATE]>=1);
  assert(diagSeen==31&&diagAccepted==31);
  // Target times out twice, then recovers during a subsequent inverter's poll.
  reset();onSend=[](int i){if(i==1)for(int j:{3,0,2,1})queue.push_back(reply(j));else if(i==4)queue.push_back(reply(i));};
- for(int i=0;i<5;++i)pollingForRound(i);
+ for(int i=0;i<5;++i)pollingForRound(i,lock);
  assert(sends==4&&pollingRoundSucceeded());for(int i=0;i<5;++i)assert(published[i]==1);
  // Retry only the missing target; other successes are not decoded twice.
  reset();onSend=[](int){queue.push_back(reply(2));if(sends==2)queue.push_back(reply(1));};
- pollingForRound(1);assert(sends==2&&published[1]==1&&published[2]==1);
+ pollingForRound(1,lock);assert(sends==2&&published[1]==1&&published[2]==1);
  assert(!pollingRoundSucceeded()&&!polled[0]);
  // Single-target manual poll neither publishes other responders nor pollutes round mask.
  reset();onSend=[](int){queue.push_back(reply(2));queue.push_back(reply(1));};
- polling(1);assert(sends==1&&published[1]==1&&published[2]==0&&pollRoundAccepted==0);
+ polling(1,lock);assert(sends==1&&published[1]==1&&published[2]==0&&pollRoundAccepted==0);
  // Failed transmission cannot consume queued traffic as success.
  reset();txOK=false;onSend=[](int){queue.push_back(reply(1));};
- pollingForRound(1);assert(sends==2&&published[1]==0&&!polled[1]);
+ pollingForRound(1,lock);assert(sends==2&&published[1]==0&&!polled[1]);
  // A second response for the same inverter must not reset its energy baseline/power.
  reset();onSend=[](int){auto f=reply(1);f.data[17]=0;f.data[18]=10;f.data[39]=10;checksum(f);queue.push_back(f);};
- polling(1);assert(t_saved[1]==10);
+ polling(1,lock);assert(t_saved[1]==10);
  pollingRoundBegin();onSend=[](int){auto f=reply(1);f.data[17]=0;f.data[18]=20;f.data[39]=20;checksum(f);queue.push_back(f);queue.push_back(f);};
- pollingForRound(1);assert(Inv_Data[1].pw_total>0&&t_saved[1]==20&&published[1]==2);
+ pollingForRound(1,lock);assert(Inv_Data[1].pw_total>0&&t_saved[1]==20&&published[1]==2);
  // Stale-frame comparison also works around millis() wrap.
  reset();now=0xfffffff0;pollingRoundBegin();now=5;
  onSend=[](int){auto f=reply(1);f.receivedAt=0xffffffe0;queue.push_back(f);queue.push_back(reply(1));};
- polling(1);assert(published[1]==1);
+ polling(1,lock);assert(published[1]==1);
  // Replay a real QT2 ASDU through the fleet collector and production decoder.
  reset();Inv_Prop[0].invType=3;
  auto qt2Reply=[](const char* hex=qt2Capture){
@@ -262,15 +268,15 @@ int main(){
   apsSerialToBcd(Inv_Prop[0].invSerial,f.data);checksum(f);return f;
  };
  onSend=[&](int){auto f=qt2Reply();f.data[10]=0xde;checksum(f);queue.push_back(f);queue.push_back(qt2Reply());};
- pollingForRound(0);assert(polled[0]&&published[0]==1&&decodedCount[0]==1);
+ pollingForRound(0,lock);assert(polled[0]&&published[0]==1&&decodedCount[0]==1);
  assert(Inv_Data[0].acv==234&&std::abs(Inv_Data[0].acvL3-236.7)<0.01);
  assert(capturedFrames==2&&capturedTimeouts==0);
  reset();onSend=[&](int){auto f=qt2Reply();f.data[40]^=1;queue.push_back(f);};
- polling(0);assert(!polled[0]&&published[0]==0&&decodedCount[0]==0);
+ polling(0,lock);assert(!polled[0]&&published[0]==0&&decodedCount[0]==0);
  assert(capturedFrames==4&&capturedTimeouts==2);
  reset();Inv_Prop[0].invType=3;capturedFrames=0;capturedTimeouts=0;
  onSend=[&](int){queue.push_back(qt2Reply(qt2Variant29));};
- pollingForRound(0);assert(polled[0]&&published[0]==1&&decodedCount[0]==1);
+ pollingForRound(0,lock);assert(polled[0]&&published[0]==1&&decodedCount[0]==1);
  assert(std::abs(Inv_Data[0].acv-230.7)<0.01&&std::abs(Inv_Data[0].freq-49.98)<0.01);
  assert(capturedFrames==1&&capturedTimeouts==0);
  std::cout<<"PASS QT2 fleet polling, rejected-frame capture and timeout capture\n";

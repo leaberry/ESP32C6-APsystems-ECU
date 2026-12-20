@@ -19,7 +19,9 @@ function setup(){
   assert(!('innerHTML' in e.settingsPreview));
   setConfirm(false);await e.applySettings.onclick();assert.equal(calls.length,1);
   setConfirm(true);setFail(true);await e.applySettings.onclick();assert(!e.applySettings.disabled);assert.equal(e.settingsStatus.textContent,'Storage error');
+  assert(!e.settingsFile.disabled&&!e.restoreNetwork.disabled&&!e.restoreAntenna.disabled);
   setFail(false);await e.applySettings.onclick();assert(e.applySettings.disabled);
+  assert(e.settingsFile.disabled&&e.restoreNetwork.disabled&&e.restoreAntenna.disabled);
   const request=calls.at(-1);assert.equal(request.url,'/settings/restore');
   assert.equal(request.options.headers['X-ECU-Network'],network?'restore':undefined);
   assert.equal(request.options.headers['X-ECU-Antenna'],antenna?'restore':undefined);

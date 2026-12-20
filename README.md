@@ -235,9 +235,11 @@ Keep your administrator password, ECU IP address and firmware bundle handy.
    or `.partitions`.
 3. Open **Menu > Firmware update** and choose the application file. Leave
    **Save today's total before updating** checked and select **Install firmware**.
-   The ECU saves the total when the upload starts. Production between then
-   and restart can be lost. If the save fails, the upload stops. Fix the
-   reported problem and retry. If your version lacks the checkbox, use
+   In v1.5.1 the page waits for the current radio operation to finish
+   before saving the total and sending the file. Keep
+   the page open. Production between the save and restart can be lost.
+   If the save fails, the upload stops. Fix the reported problem and retry.
+   If your version lacks the checkbox, use
    **Energy history > Save today to flash now** before starting the update.
 4. Keep power and Wi-Fi connected until the page reports success. Select
    **Restart ECU** when offered.
@@ -245,6 +247,27 @@ Keep your administrator password, ECU IP address and firmware bundle handy.
 
 OTA writes a spare firmware slot and keeps settings, pairing and history.
 It cannot change the partition layout and is unavailable on 4 MB boards.
+
+#### If v1.5.0 says "ECU busy. Retry shortly."
+
+The installed firmware handles the upload. On v1.5.0 this message means
+the ECU could not start the energy save. It hasn't started writing the image.
+
+1. Open **Menu > Polling and access**. If **Enable automatic polling** is
+   checked, clear it and select **Save settings**. This setting survives a restart.
+2. Wait for the current polling round to finish. Avoid manual polls during
+   the update. Leave **Save today's total before updating** checked and
+   retry the application image from **Menu > Firmware update**.
+3. If the same busy message persists, use **Energy history > Save today to
+   flash now** and verify that it succeeds. Only then, with polling still
+   off, clear the update page's save checkbox and upload immediately. This
+   uses the checkpoint you just saved. If the manual save fails, keep the
+   checkbox checked and resolve the save failure first.
+4. Restore the original polling setting after restarting or if you stop the
+   update. Check that polling resumes in daylight.
+
+These steps apply only to that busy message. If a write fails or the
+connection drops during upload, check the ECU before retrying.
 
 ### USB: update either board size while keeping its data
 
@@ -354,6 +377,9 @@ old records have been converted.
 5. Select **Validate and preview**. Check the ECU_ID, inverter count and radio
    address. Preview does not change settings.
 6. Select **Restore settings and restart**, then accept the confirmation.
+   In v1.5.1 the ECU waits for the current radio operation and saves today's
+   production, if any, before staging the restore. This preserves the daily
+   total on the same installation. The live graph and hourly buckets reset.
 7. Wait for restart. Sign in with the **administrator password from the backup**.
    That password is restored even when the network checkbox is off.
 8. Check the inverter list, time, antenna choice and polling.

@@ -7,7 +7,6 @@ base=(root/'tools/test_mqtt_ota_settings.py').read_text(encoding='utf-8')
 harness=base.split("harness = r'''")[1].split("'''")[0]
 harness=harness.replace('using std::string::string;','using std::string::string;\n String(uint32_t n):std::string(std::to_string(n)){}',1)
 harness=harness.replace('bool isEmpty()const', 'size_t write(uint8_t c){push_back(c);return 1;} size_t write(const uint8_t*p,size_t n){append((const char*)p,n);return n;} bool isEmpty()const')
-harness=harness.replace('void send(int n,const char*,const char*s)', 'void send(int n,const char*,const String&s)')
 stubs=r'''
 #include <new>
 #define portMUX_INITIALIZER_UNLOCKED 0

@@ -37,10 +37,16 @@ using boolean=bool;
 uint32_t millis(){return 100;}
 #define MQTTQOS1 2
 void yield(){}
+int waits=0;
+void delay(int ms){assert(ms==1);++waits;}
+bool haOnline=false;
+const char* failure="";
+void haFailure(const char* stage){failure=stage;}
 struct WiFiClient {
  size_t write(uint8_t){return 1;}
  size_t pos=0;
- bool available(){return pos<wire.size();}
+ virtual int available(){return pos<wire.size();}
+ virtual int read(uint8_t *p,size_t n){if(!available())return 0;assert(n==1);*p=wire.at(pos++);return 1;}
  virtual int read(){return wire.at(pos++);}
  bool up=true;int limit=-1,stops=0;
  std::vector<uint8_t> wire;
@@ -53,7 +59,7 @@ struct WiFiClient {
   wire.insert(wire.end(),p,p+n);if(limit>=0)limit-=n;return n;
  }
 };
-''' + production[production.index("static constexpr uint16_t HA_PACKET_BYTES"):production.index("static bool haBufferReady")] + r'''
+''' + production[production.index("static constexpr uint16_t HA_PACKET_BYTES"):production.index("static std::atomic<bool> haBufferReady")] + r'''
 struct PubSubClient {
  WiFiClient *_client=&haNetwork;
  WiFiClient *stream=nullptr;
@@ -97,6 +103,8 @@ std::vector<uint8_t> frame(const String&topic,const String&payload){
  return result;
 }
 int main(){
+ haNetwork.handshaking=true;assert(!haNetwork.available()&&waits==1);
+ haNetwork.handshaking=false;assert(!haNetwork.available()&&waits==1);
  for(size_t n: {8192,8193,9000,66000}) {
    haNetwork.wire=frame("aps_ecu/123456789ABC/energy",String(n,'x'));
    haNetwork.pos=haNetwork.received=0;

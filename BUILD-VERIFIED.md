@@ -7,7 +7,9 @@ entries below describe the build tested at the time.
 
 | Feature or release | Evidence |
 |---|---|
+| v1.5.1-maint1 | [OTA and settings during polling](#ota-and-settings-during-polling-2026-12-20) |
 | [Issue #44](https://github.com/leaberry/ESP32C6-APsystems-ECU/issues/44) | [Waveshare antenna selection](#waveshare-esp32-c6-zero-b-antenna-2026-12-18) |
+| [Issue #43](https://github.com/leaberry/ESP32C6-APsystems-ECU/issues/43) | [MQTT handshake on hardware](#mqtt-handshake-on-hardware-2026-12-20) and [MQTT memory recovery](#home-assistant-mqtt-memory-recovery-2026-12-18) |
 | v1.5.0 | [Graph migration](#graph-migration-2026-12-12) and [first local images](#v150-local-build-2026-12-11) |
 | Local review branch based on v1.4.21 | [Storage, commands, telemetry and documentation](#local-review-branch-2026-12-11) |
 | v1.4.21 | [Retained MQTT data](#retained-mqtt-checkpoint-recovery-and-diagnostics-2026-11-18) and [graph file handling](#missing-graph-files-and-spiffs-directory-fallback-2026-11-16) |
@@ -16,6 +18,73 @@ entries below describe the build tested at the time.
 | Polling and logging | [YC600 and QS1](#issue-24-yc600qs1-checksum-regression-2026-09-22) and [flight recorder](#integrated-recorder-and-clear-logs-action-2026-09-21) |
 | v1.4.14 | [Issue 17](#issue-17-reporter-verification-2026-09-16-v1414) and [issue 11](#issue-11-reporter-verification-2026-09-13-v1414) |
 | Setup and recovery | [Settings restore](#settings-backup-and-restore-2026-09-12), [ECU identity](#guarded-ecu-identity-generation-2026-09-12) and [live hardware](#live-hardware-evidence) |
+
+## OTA and settings during polling (2026-12-20)
+
+We installed v1.5.1-maint1 over v1.5.1-test43 on an 8 MB ESP32-C6 with
+three inverters and a 45-second polling interval. We then used the new
+two-step endpoint to install the same image again. Both updates kept the
+daily save enabled. The second preparation started during a live poll, took
+1.50 seconds and accepted one upload. The ECU accepted the image about
+35 seconds after issuing the ticket. The 15-second deadline applies only
+to starting the upload.
+
+- A separate daily save submitted during a poll succeeded in one request
+  after 1.91 seconds. A competing preparation got HTTP 409. The ECU released
+  an abandoned ticket automatically and accepted another save.
+- An unconfirmed settings restore submitted during a poll reached the
+  confirmation check. The ECU rejected it as expected. We tested applying
+  a confirmed restore and handling a failed checkpoint on the host.
+- Both restarts restored all daily and lifetime counters exactly. All 30
+  saved graphs, 131 completed daily records and the settings payload matched
+  the backup. One HTTP connection timed out during the graph comparison.
+  Reading the remaining files more slowly succeeded without another reboot.
+- Modbus TCP reported all three inverters again. The collector missed one
+  sample per restart. The live graph and hourly buckets restarted as expected.
+
+We ran the v1.5.0 upload handler separately with a competing thread holding
+the state lock. With the daily save enabled it returned HTTP 409 before
+starting the writer. With a free lock it saved and uploaded. Skipping the
+save bypassed the lock in that version, so use that fallback only after
+confirming a separate checkpoint.
+
+Both flash layouts built with Arduino-ESP32 3.3.8. The images passed the
+segment checksum, digest, partition and slot-size checks. All 34 Python
+and 10 JavaScript suites passed. Host tests covered missing replies, retry
+delays, concurrent roster edits, lost MQTT connections, interrupted uploads,
+ticket reuse and timer rollover. We didn't interrupt a physical flash write,
+disable an inverter or apply a settings restore to the production ECU.
+The 4 MB build was compile-tested only.
+
+## MQTT handshake on hardware (2026-12-20)
+
+We tested v1.5.0 and v1.5.1-test43 on the same 8 MB ESP32-C6 with three
+inverters. A TCP relay recorded MQTT packet timing between the ECU and an
+isolated Mosquitto 2.1.4 broker. An independent subscriber checked the data.
+
+On v1.5.0 the broker test passed. Mosquitto also accepted all 20 attempts
+from the Home Assistant client and sent a successful CONNACK each time.
+The ECU disconnected after about two seconds without subscribing.
+
+With v1.5.1-test43 the first login took 232 ms. The client subscribed to four
+topics and published its online status, discovery documents and live readings
+for the fleet and all three inverters. The individual readings matched Modbus
+TCP, and both interfaces reported 1,068 W for the fleet.
+
+- The ECU reconnected after a TCP refusal and completed login with a 2.4 s
+  delay on CONNACK.
+- With CONNACK withheld, diagnostics showed zero bytes and state `-4` after
+  about five seconds. Saving today's energy during that wait took 0.35 s.
+- On the next retry the ECU connected in 113 ms. Retained energy recovery
+  completed and the counters continued to advance.
+
+Both flash sizes built with Arduino-ESP32 3.3.8. All 34 Python and 10
+JavaScript test suites passed. The new OTA lock retry ran in host tests.
+The device used the v1.5.0 upload handler to install the test image.
+
+This test covered the MQTT messages sent to Home Assistant. We didn't run
+Home Assistant itself or isolate which individual firmware change fixed the
+disconnect.
 
 ## Waveshare ESP32-C6-Zero-B antenna (2026-12-18)
 
@@ -36,6 +105,23 @@ check the radio, keep the board and access point in fixed positions, attach
 a suitable external antenna and compare Wi-Fi RSSI and inverter polling
 after restarting with each selection. The preset alone doesn't establish
 the cause of the intermittent slow pages or HTTP 401 responses in issue #44.
+
+## Home Assistant MQTT memory recovery (2026-12-18)
+
+The new host test reproduced a permanent disconnect on v1.5.0 when the
+ECU couldn't allocate its MQTT buffer at startup. With the fix, the test
+forced two allocation failures across a timer rollover and a Wi-Fi outage.
+The client connected on the next 30-second retry. It added 1.25 Wh counted
+in RAM to the broker's 4 Wh and still reported 5.25 Wh after reconnecting.
+
+All 34 Python and 10 JavaScript suites passed. A separate host run used
+PubSubClient's `setBufferSize` with simulated allocation failures under
+AddressSanitizer and UndefinedBehaviorSanitizer. Both the 4 MB and 8 MB
+layouts compiled with ESP32 core 3.3.8. The partition tables matched the
+release layouts.
+
+These tests used an in-memory broker. We haven't tested recovery on an
+ESP32-C6 with a live broker or confirmed what caused issue #43.
 
 ## Graph migration (2026-12-12)
 
