@@ -7,6 +7,7 @@ entries below describe the build tested at the time.
 
 | Feature or release | Evidence |
 |---|---|
+| v1.5.1 | [Combined release build](#combined-release-build-2026-12-20) |
 | v1.5.1-maint1 | [OTA and settings during polling](#ota-and-settings-during-polling-2026-12-20) |
 | [Issue #44](https://github.com/leaberry/ESP32C6-APsystems-ECU/issues/44) | [Waveshare antenna selection](#waveshare-esp32-c6-zero-b-antenna-2026-12-18) |
 | [Issue #43](https://github.com/leaberry/ESP32C6-APsystems-ECU/issues/43) | [MQTT handshake on hardware](#mqtt-handshake-on-hardware-2026-12-20) and [MQTT memory recovery](#home-assistant-mqtt-memory-recovery-2026-12-18) |
@@ -18,6 +19,25 @@ entries below describe the build tested at the time.
 | Polling and logging | [YC600 and QS1](#issue-24-yc600qs1-checksum-regression-2026-09-22) and [flight recorder](#integrated-recorder-and-clear-logs-action-2026-09-21) |
 | v1.4.14 | [Issue 17](#issue-17-reporter-verification-2026-09-16-v1414) and [issue 11](#issue-11-reporter-verification-2026-09-13-v1414) |
 | Setup and recovery | [Settings restore](#settings-backup-and-restore-2026-09-12), [ECU identity](#guarded-ecu-identity-generation-2026-09-12) and [live hardware](#live-hardware-evidence) |
+
+## Combined release build (2026-12-20)
+
+We installed the locally compiled 8 MB v1.5.1 application over v1.5.1-maint1
+using the two-step OTA endpoint with the daily save enabled. The first
+upload succeeded. The three daily totals and all three lifetime counters
+matched the checkpoint on restart. The settings payload, 30 saved graphs
+and 131 completed days matched the pre-update backup. The collector read
+zero at startup, then reported the same 1,139 W as Modbus TCP a minute later.
+
+The administrator could see the Waveshare ESP32-C6-Zero-B option. We kept
+the existing antenna settings. A read-only account could open the dashboard.
+The admin menu and pairing trace returned HTTP 403 with a link back to the
+dashboard. MQTT stayed disabled on this installation after its earlier
+isolated broker tests.
+
+Both layouts built with Arduino-ESP32 3.3.8 and passed image and partition
+checks. All 34 Python and 10 JavaScript suites passed on the combined source.
+GitHub Actions builds the downloadable files separately from the release tag.
 
 ## OTA and settings during polling (2026-12-20)
 
