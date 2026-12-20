@@ -163,18 +163,16 @@ void start_wifi() {
 }
 
 bool loginBoth(AsyncWebServerRequest *request, String who) {
-  if (who == "admin") {
-    if (!request->authenticate("admin", pswd)) {
-      request->requestAuthentication();
-      return false;
-    }
+  if (request->authenticate("admin", pswd)) return true;
+  if (request->authenticate("user", userPwd)) {
+    if (who == "both") return true;
+    request->send(403, "text/html; charset=utf-8",
+        "<!doctype html><meta name=viewport content=\"width=device-width,initial-scale=1\">"
+        "<title>Administrator access required</title><h1>Administrator access required</h1>"
+        "<p>You are signed in as a read-only user. To make changes, open the ECU in a private browser window and sign in as admin.</p>"
+        "<p><a href=\"/\">Return to dashboard</a></p>");
+    return false;
   }
-  if (who == "both") {
-    if (!request->authenticate("admin", pswd) &&
-        !request->authenticate("user", userPwd)) {
-      request->requestAuthentication();
-      return false;
-    }
-  }
-  return true;
+  request->requestAuthentication();
+  return false;
 }

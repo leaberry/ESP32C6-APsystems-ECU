@@ -102,13 +102,13 @@ server.on("/console", HTTP_GET, [](AsyncWebServerRequest *request){
 
 server.on("/diagnostics/qt2", HTTP_GET, [](AsyncWebServerRequest *request) {
   if (checkRemote(request->client()->remoteIP().toString())) { request->redirect("/denied"); return; }
-  if (!request->authenticate("admin", pswd)) { request->requestAuthentication(); return; }
+  if (!loginBoth(request, "admin")) return;
   qt2CaptureDownload(request);
 });
 
 server.on("/diagnostics/download", HTTP_GET, [](AsyncWebServerRequest *request) {
   if (checkRemote(request->client()->remoteIP().toString())) { request->redirect("/denied"); return; }
-  if (!request->authenticate("admin", pswd)) { request->requestAuthentication(); return; }
+  if (!loginBoth(request, "admin")) return;
   AsyncWebServerResponse *response = request->beginResponse(200, "text/plain; charset=utf-8", diagnosticsReportText());
   response->addHeader("Content-Disposition", "attachment; filename=aps-ecu-diagnostics.txt");
   response->addHeader("Cache-Control", "no-store");
@@ -117,13 +117,13 @@ server.on("/diagnostics/download", HTTP_GET, [](AsyncWebServerRequest *request) 
 
 server.on("/diagnostics/pairing-trace", HTTP_GET, [](AsyncWebServerRequest *request) {
   if (checkRemote(request->client()->remoteIP().toString())) { request->redirect("/denied"); return; }
-  if (!request->authenticate("admin", pswd)) { request->requestAuthentication(); return; }
+  if (!loginBoth(request, "admin")) return;
   pairingTraceDownload(request);
 });
 
 server.on("/diagnostics/pairing-log", HTTP_GET, [](AsyncWebServerRequest *request) {
   if (checkRemote(request->client()->remoteIP().toString())) { request->redirect("/denied"); return; }
-  if (!request->authenticate("admin", pswd)) { request->requestAuthentication(); return; }
+  if (!loginBoth(request, "admin")) return;
   AsyncWebServerResponse *response = request->beginResponse(200, "text/plain; charset=utf-8", pairingAuditReport(24));
   response->addHeader("Content-Disposition", "attachment; filename=aps-ecu-pairing-log.txt");
   response->addHeader("Cache-Control", "no-store");
@@ -145,7 +145,7 @@ server.on("/diagnostics/clear-recorded-logs", HTTP_POST, [](AsyncWebServerReques
 
 server.on("/diagnostics/poll-log", HTTP_GET, [](AsyncWebServerRequest *request) {
   if (checkRemote(request->client()->remoteIP().toString())) { request->redirect("/denied"); return; }
-  if (!request->authenticate("admin", pswd)) { request->requestAuthentication(); return; }
+  if (!loginBoth(request, "admin")) return;
   AsyncWebServerResponse *response = request->beginResponse(
       200, "text/plain; charset=utf-8", pollDiagnosticsReport(256));
   response->addHeader("Content-Disposition", "attachment; filename=aps-ecu-poll-log.txt");
@@ -155,7 +155,7 @@ server.on("/diagnostics/poll-log", HTTP_GET, [](AsyncWebServerRequest *request) 
 
 server.on("/diagnostics/flight-recorder", HTTP_GET, [](AsyncWebServerRequest *request) {
   if (checkRemote(request->client()->remoteIP().toString())) { request->redirect("/denied"); return; }
-  if (!request->authenticate("admin", pswd)) { request->requestAuthentication(); return; }
+  if (!loginBoth(request, "admin")) return;
   AsyncWebServerResponse *response = request->beginResponse(
       200, "text/csv; charset=utf-8", flightRecorderReport(720));
   response->addHeader("Content-Disposition", "attachment; filename=aps-ecu-flight-recorder.csv");
@@ -165,7 +165,7 @@ server.on("/diagnostics/flight-recorder", HTTP_GET, [](AsyncWebServerRequest *re
 
 server.on("/diagnostics/coredump", HTTP_GET, [](AsyncWebServerRequest *request) {
   if (checkRemote(request->client()->remoteIP().toString())) { request->redirect("/denied"); return; }
-  if (!request->authenticate("admin", pswd)) { request->requestAuthentication(); return; }
+  if (!loginBoth(request, "admin")) return;
   size_t address = 0, size = 0;
   esp_err_t result = esp_core_dump_image_get(&address, &size);
   if (result != ESP_OK || size == 0) {
@@ -201,10 +201,7 @@ server.on("/diagnostics", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->redirect("/denied");
     return;
   }
-  if (!request->authenticate("admin", pswd)) {
-    request->requestAuthentication();
-    return;
-  }
+  if (!loginBoth(request, "admin")) return;
   handleDiagnosticsPage(request);
 });
 
@@ -514,7 +511,7 @@ if (!inverterRequestIndex(request, "inv", false, requestedIndex)) { request->sen
 //                           Simple Firmware Update
 // ***************************************************************************************
   server.on("/grid-profile", HTTP_GET, [](AsyncWebServerRequest *request){
-    if (!request->authenticate("admin", pswd)) return request->requestAuthentication();
+    if (!loginBoth(request, "admin")) return;
     gridProfilePage(request);
   });
 
@@ -541,7 +538,7 @@ if (!inverterRequestIndex(request, "inv", false, requestedIndex)) { request->sen
   server.on("/firmware", HTTP_GET, [](AsyncWebServerRequest *request){
     if(checkRemote( request->client()->remoteIP().toString()) ) { request->redirect( "/denied" ); return; }
     strlcpy(requestUrl, "/", sizeof(requestUrl));
-    if (!request->authenticate("admin", pswd) ) return request->requestAuthentication();
+    if (!loginBoth(request, "admin")) return;
     if (esp_ota_get_next_update_partition(nullptr) == nullptr) {
       request->send(409, "text/html", "<h2>OTA is disabled in the 4 MB USB-only build.</h2><p>Connect USB to install new firmware.</p><a href='/menu'>Back</a>");
       return;

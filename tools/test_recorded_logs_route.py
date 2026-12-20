@@ -9,12 +9,15 @@ start = source.index('server.on("/diagnostics/clear-recorded-logs", HTTP_POST, '
 handler = source[start:source.index('\n});', start)+4].split('HTTP_POST, ', 1)[1][:-2]
 trace_start = source.index('server.on("/diagnostics/pairing-trace", HTTP_GET, ')
 trace_handler = source[trace_start:source.index('\n});', trace_start)+4].split('HTTP_GET, ', 1)[1][:-2]
+wifi = (root/'Start_WiFi.ino').read_text(encoding='utf-8')
+login_start = wifi.index('bool loginBoth(')
+login = wifi[login_start:wifi.index('\n}', login_start)+2]
 code = r'''
 #include <cassert>
 #include <string>
 #include <iostream>
 using String=std::string;
-const char* pswd="fake";
+const char *pswd="fake", *userPwd="viewer";
 bool denied=false,clearOk=true;
 int clears=0;
 bool checkRemote(String){return denied;}
@@ -24,15 +27,16 @@ struct Ip {String toString(){return "test";}};
 struct Client {Ip remoteIP(){return {};}};
 struct Header {String text="1";String value(){return text;}};
 struct AsyncWebServerRequest {
- bool auth=true,header=true;int status=0;String message;Client c;Header h;
+ bool auth=true,viewer=false,header=true;int status=0;String message;Client c;Header h;
  Client* client(){return &c;}
- bool authenticate(const char*,const char*){return auth;}
+ bool authenticate(const char* name,const char*){return auth && String(name)==(viewer?"user":"admin");}
  void requestAuthentication(){status=401;}
  void redirect(const char* p){status=302;message=p;}
  bool hasHeader(const char*){return header;}
  Header* getHeader(const char*){return &h;}
  void send(int code,const char*,const char* text){status=code;message=text;}
 };
+''' + login + r'''
 int downloads=0; void pairingTraceDownload(AsyncWebServerRequest* r){++downloads;r->send(200,"text/plain","trace");}
 auto traceAction = ''' + trace_handler + r''';
 auto clearAction = ''' + handler + r''';
@@ -40,6 +44,11 @@ int main(){
  AsyncWebServerRequest r;
  denied=true;traceAction(&r);assert(r.status==302&&!downloads);denied=false;
  r.auth=false;traceAction(&r);assert(r.status==401&&!downloads);r.auth=true;
+ r.viewer=true;
+ assert(loginBoth(&r,"both"));
+ traceAction(&r);assert(r.status==403&&!downloads);
+ assert(r.message.find("href=\"/\"")!=String::npos);
+ r.viewer=false;
  traceAction(&r);assert(r.status==200&&downloads==1);
  denied=true;clearAction(&r);assert(r.status==302&&clears==0);denied=false;
  r.auth=false;clearAction(&r);assert(r.status==401&&clears==0);r.auth=true;
