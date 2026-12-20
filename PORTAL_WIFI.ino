@@ -95,10 +95,10 @@ String buildPortalPage(const String &message = String()) {
     page += F("</p>");
   }
   page += F("<form method='post' action='/wifi/save'>");
-  page += F("<label for='s'>Wi-Fi network</label><input id='s' name='s' list='networks' maxlength='32' required>");
+  page += F("<label for='s'>Wi-Fi network name (SSID)</label><input id='s' name='s' list='networks' autocapitalize='none' spellcheck='false' maxlength='32' required>");
   page += F("<datalist id='networks'>");
   page += portalNetworkOptions;
-  page += F("</datalist><p class='hint'>Choose a detected 2.4 GHz network or type a hidden SSID.</p>");
+  page += F("</datalist><p class='hint'>Type your 2.4 GHz network name exactly as it appears, including capital letters and spaces. If your browser shows suggestions, you can pick one.</p>");
   page += F("<label for='p'>Wi-Fi password</label><input id='p' name='p' type='password' maxlength='63' autocomplete='new-password'>");
   page += F("<label for='hostname'>Device hostname</label><input id='hostname' name='hostname' maxlength='31' value='");
   page += htmlEscape(portalHostname);

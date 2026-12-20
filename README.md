@@ -113,7 +113,9 @@ and your COM port. This is also a first-install procedure.
 1. Connect your phone or computer to the ECU's open Wi-Fi network,
    named `aps-ecu-xxxxxx`.
 2. Open `http://192.168.4.1/` if the setup page does not appear.
-3. Enter your **2.4 GHz** Wi-Fi name and password. You can type a hidden name.
+3. Type your **2.4 GHz** Wi-Fi network name (SSID) and password. Match the
+   capitalization and spaces. If no suggestions appear or your network is
+   hidden, you can still enter its name.
 4. Choose a hostname, such as `solar-ecu`. Leave **DHCP** enabled unless you
    already know the static IP address, netmask and gateway you need.
 5. Set an administrator password and save. The ECU restarts.
