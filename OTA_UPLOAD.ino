@@ -40,34 +40,36 @@ void otaUploadChunk(AsyncWebServerRequest *request, String filename,
     if (ecuOtaOwner) {
       state->status=409; strlcpy(state->message,"Another firmware upload is active",sizeof(state->message)); return;
     }
+    // The page reserves a slot before sending any image bytes. Clients
+    // using the original single POST can still handle contention themselves.
+    if (request->hasParam("ticket")) {
+      if (!maintenance.take(request->getParam("ticket")->value())) {
+        state->status=409; strlcpy(state->message,"Upload reservation expired or invalid. Prepare again.",sizeof(state->message)); return;
+      }
+    } else {
+      StateLock lock(stateMutex, std::try_to_lock);
+      for (int retry=0; !lock && retry<20; ++retry) {
+        delay(5);
+        lock.try_lock();
+      }
+      if (!lock || !maintenance.direct()) {
+        state->status=409; strlcpy(state->message,"ECU busy. Retry shortly.",sizeof(state->message)); return;
+      }
+      bool save=!request->hasParam("saveToday") || request->getParam("saveToday")->value()!="0";
+      String message;
+      if (save && !checkpointIfNeeded(message)) {
+        maintenance.finish();
+        state->status=500; strlcpy(state->message,message.c_str(),sizeof(state->message)); return;
+      }
+    }
     ecuOtaOwner=request;
     request->onDisconnect([request]() {
       if (ecuOtaOwner==request) {
         if (Update.isRunning()) Update.abort();
         ecuOtaOwner=nullptr;
+        maintenance.finish();
       }
     });
-    // Query parameters are available before the first multipart file chunk.
-    bool saveToday=!request->hasParam("saveToday") || request->getParam("saveToday")->value()!="0";
-    if (saveToday) {
-      StateLock lock(stateMutex, std::try_to_lock);
-      // Allow short polling and snapshot updates to finish. Keep this
-      // bounded because the upload handler runs on the AsyncTCP task.
-      for (int retry=0; !lock && retry<20; ++retry) {
-        delay(5);
-        lock.try_lock();
-      }
-      if (!lock) {
-        state->status=409; strlcpy(state->message,"ECU busy. Retry shortly.",sizeof(state->message)); return;
-      }
-      bool hasEnergy=retiredToday>0;
-      for (uint8_t i=0;i<YC600_MAX_NUMBER_OF_INVERTERS;++i) hasEnergy=hasEnergy || energyTodayWh[i]>0;
-      String message;
-      // Zero production needs no checkpoint and must not prevent an update.
-      if (hasEnergy && !energySaveTodayCheckpoint(message)) {
-        state->status=500; strlcpy(state->message,message.c_str(),sizeof(state->message)); return;
-      }
-    }
     state->status=500;
     strlcpy(state->message,"Firmware write failed; do not restart to install it",sizeof(state->message));
     state->started=Update.begin((ESP.getFreeSketchSpace()-0x1000)&0xFFFFF000);

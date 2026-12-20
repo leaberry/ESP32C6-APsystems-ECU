@@ -14,16 +14,28 @@ for(const ha of [false,true]) for(const legacy of [false,true]) {
  }
 }
 const ota=read('OTA.h');assert.match(ota,/id="saveToday" type="checkbox" checked/);
-for(const checked of [true,false])for(const code of [200,400,500]){
+(async()=>{
+for(const checked of [true,false])for(const code of [200,400,500,409,503]){
+ let prepare,release;
+ const fetch=(url,options)=>new Promise(resolve=>{
+  prepare={url,options};
+  release=()=>resolve({ok:code!==409&&code!==503,text:async()=>code===503?'invalid':'0123456789abcdef'});
+ });
  let submit,xhr;const button={disabled:false};
  const elements={upload:{addEventListener:(_,f)=>submit=f},image:{files:['firmware']},saveToday:{checked},reboot:{style:{}},status:{},progress:{}};
  class XHR {constructor(){xhr=this;this.upload={}}open(method,url){this.url=url}send(){}}
- vm.runInNewContext(ota.split('<script>')[1].split('</script>')[0],{document:{getElementById:id=>elements[id]},XMLHttpRequest:XHR,FormData:class{append(){}}});
- submit({preventDefault(){},target:{querySelector:()=>button}});
- assert.equal(xhr.url,'/firmware/upload?saveToday='+(checked?'1':'0'));assert.equal(button.disabled,true);
+ vm.runInNewContext(ota.split('<script>')[1].split('</script>')[0],{fetch,document:{getElementById:id=>elements[id]},XMLHttpRequest:XHR,FormData:class{append(){}}});
+ const pending=submit({preventDefault(){},target:{querySelector:()=>button}});
+ assert.equal(prepare.url,'/firmware/prepare?saveToday='+(checked?'1':'0'));
+ assert.equal(prepare.options.headers['X-ECU-Prepare'],'1');
+ assert.equal(xhr,undefined);assert.equal(button.disabled,true);
+ release();await pending;
+ if(code===409||code===503){assert.equal(xhr,undefined);assert.equal(button.disabled,false);continue}
+ assert.equal(xhr.url,'/firmware/upload?ticket=0123456789abcdef');assert.equal(button.disabled,true);
  xhr.status=code;xhr.responseText='failure';xhr.onload();assert.equal(button.disabled,false);
  assert.equal(elements.reboot.style.display,code===200?'inline-flex':'none');
 }
+})().catch(error=>{console.error(error);process.exitCode=1});
 const menu=read('AAA_MENUPAGE.h');const titles=[...menu.matchAll(/<strong>([^<]+)<\/strong>/g)].map(x=>x[1]);
 assert.equal(titles[0],'System information');assert.deepEqual(titles.slice(-4),['Settings backup','Energy history','Diagnostic snapshot','Firmware update']);
 assert.equal(titles.filter(x=>x==='MQTT').length,1);assert(!titles.includes('Home Assistant'));

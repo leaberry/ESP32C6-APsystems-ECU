@@ -173,8 +173,9 @@ void loop() {
 
   {
     StateLock lock(stateMutex);
-    dispatchCommands();
-    pollSchedulerLoop();
+    dispatchCommands(lock);
+    maintenanceLoop();
+    if (!operations.busy() && !actionFlag) pollSchedulerLoop(lock);
     ssPublishSnapshot(false);
     if (Mqtt_Format && !operations.busy())
       legacyOutbox.drain(MQTT_Client, mqttConnect, millis(), pollingRoundInProgress());

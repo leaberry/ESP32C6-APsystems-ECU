@@ -63,10 +63,12 @@ static Operations operations;
 static std::recursive_mutex stateMutex;
 using StateLock = std::unique_lock<std::recursive_mutex>;
 
+#include "POLL_WAIT.h"
+
 // A roster edit must exclude both operator commands and automatic polling.
 struct RosterEdit {
   StateLock lock{stateMutex, std::try_to_lock};
-  bool acquired = lock.owns_lock() && operations.reserve();
+  bool acquired = lock.owns_lock() && !pollWaiting && operations.reserve();
   ~RosterEdit() { if (acquired) operations.finish(); }
 };
 

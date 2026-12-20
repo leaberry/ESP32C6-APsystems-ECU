@@ -103,7 +103,7 @@ static void pollSchedulerStartRound(bool manual) {
   consoleOut("starting inverter poll round (interval " + String(pollIntervalSeconds) + " s)");
 }
 
-void pollSchedulerLoop() {
+void pollSchedulerLoop(StateLock &lock) {
   uint32_t nowMs = millis();
 
   if (!pollRoundActive) {
@@ -142,7 +142,7 @@ void pollSchedulerLoop() {
   char activity[20];
   snprintf(activity, sizeof(activity), "poll-inverter-%u", which);
   flightRecorderActivity(activity);
-  pollingForRound(which); // Collect all valid responders; skip ones already received.
+  pollingForRound(which, lock); // Collect all valid responders; skip ones already received.
   if (polled[which]) {
     inverterInfoMaybeQuery(which);
   }

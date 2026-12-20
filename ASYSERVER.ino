@@ -256,7 +256,7 @@ server.on("/mqtt/test", HTTP_GET, [](AsyncWebServerRequest *request) {
   }
   String payload = "{\"test\":\"" + String(topic) + "\"}";
   StateLock lock(stateMutex, std::try_to_lock);
-  if (!lock || pollingRoundInProgress()) return request->send(409, "text/plain", "ECU busy");
+  if (!lock || pollWaiting || pollingRoundInProgress()) return request->send(409, "text/plain", "ECU busy");
   if (!mqttConnect()) {
     request->send(503, "text/plain", "MQTT broker connection failed.");
     return;
@@ -371,15 +371,7 @@ server.on("/energy/wipe", HTTP_POST, [](AsyncWebServerRequest *request) {
 });
 
 server.on("/energy/save-today", HTTP_POST, [](AsyncWebServerRequest *request) {
-  if (!request->authenticate("admin", pswd)) return request->requestAuthentication();
-  String message;
-  StateLock lock(stateMutex, std::try_to_lock);
-  if (!lock) return request->send(409, "text/plain", "ECU busy");
-  if (!energySaveTodayCheckpoint(message)) {
-    request->send(409, "text/plain", message);
-    return;
-  }
-  request->redirect("/energy?status=saved");
+  maintenanceQueue(request, MaintenanceJob::Save);
 });
 
 server.on("/energy", HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -548,6 +540,9 @@ if (!inverterRequestIndex(request, "inv", false, requestedIndex)) { request->sen
     }
     request->send_P(200, "text/html", otaIndex); 
     });
+  server.on("/firmware/prepare", HTTP_POST, [](AsyncWebServerRequest *request) {
+    maintenanceQueue(request, MaintenanceJob::Firmware);
+  });
   server.on("/firmware/upload", HTTP_POST, otaUploadComplete, otaUploadChunk);
 
 // if everything failed we come here

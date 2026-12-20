@@ -147,7 +147,11 @@ harness+=r'''
 #include "SETTINGS_UI.h"
 bool denied=false;
 int actionFlag=0;
-struct RosterEdit{bool acquired=true;};
+enum class MaintenanceJob { Restore };
+bool checkpointOK=true;
+bool checkpointIfNeeded(String &message){if(!checkpointOK)message="Save failed";return checkpointOK;}
+struct AsyncWebServerRequest;
+void maintenanceQueue(AsyncWebServerRequest *,MaintenanceJob) {}
 char pswd[33]="0000",ECU_ID[13]="123456789ABC";
 bool checkRemote(const String &){return denied;}
 String ecuPageStart(const String &,const String &){return "page";}
@@ -442,6 +446,9 @@ int main(){
   r.headers["X-ECU-Restore"].text="confirmed";
   if(network)r.headers["X-ECU-Network"].text="restore";
   if(antenna)r.headers["X-ECU-Antenna"].text="restore";
+  checkpointOK=false;
+  settingsReceive(&r,true);assert(r.status==500&&r.message=="Save failed"&&!files.count(SETTINGS_PENDING));
+  checkpointOK=true;
   settingsReceive(&r,true);assert(r.status==200&&actionFlag==10&&files.count(SETTINGS_PENDING));
   JsonDocument staged;assert(!deserializeJson(staged,files[SETTINGS_PENDING]));
   assert(staged["payload"]["network"]["ssid"]==(network?"wifi":""));

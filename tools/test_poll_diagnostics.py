@@ -5,6 +5,10 @@ import subprocess
 import tempfile
 root = Path(__file__).resolve().parents[1]
 code = r'''
+#include <mutex>
+using StateLock=std::unique_lock<std::recursive_mutex>;
+static std::recursive_mutex stateMutex;
+#include "POLL_WAIT.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -92,7 +96,7 @@ void consoleOut(String){} void diagnosticsAppend(String){} void empty_serial2(){
 bool sendZB(char*){return sendOk;}
 void pollPublishTelemetry(int);
 void qt2CaptureObserve(int,const uint8_t*,size_t,uint16_t,uint16_t,int8_t,uint8_t){}
-uint16_t readPollReplies(uint16_t,uint16_t accepted,uint32_t){
+uint16_t readPollReplies(uint16_t,uint16_t accepted,uint32_t,StateLock &){
  if(decodes++<failDecodes)return accepted;
  pollDiagnosticsReply(0);pollDiagnosticsAccepted(0);pollPublishTelemetry(0);return accepted|1;
 }
@@ -133,6 +137,7 @@ void reboot(){
  pollDiagnosticsBegin();
 }
 int main(){
+ StateLock lock(stateMutex);
  pollDiagnosticsBegin();
  check(!SPIFFS.exists(POLL_DIAG_FILE),"startup/download do not create flash log");
  attempt();pollDiagnosticsCount(PD_CCA,100);pollDiagnosticsRawDrop();pollDiagnosticsReply(0);
@@ -186,16 +191,16 @@ int main(){
  tick=20;pollDiagnosticsCount(PD_CCA,5);pollDiagnosticsFinish(true,0);
  r=pollDiagRing[(pollDiagSequence-1)%POLL_DIAG_RAM];
  check(r.elapsedMs==36&&r.counters[PD_CCA]==5,"millis and counter wrap handled");
- decodes=0;failDecodes=1;telemetry=0;polling(0);
+ decodes=0;failDecodes=1;telemetry=0;polling(0,lock);
  auto first=pollDiagRing[(pollDiagSequence-2)%POLL_DIAG_RAM];
  auto second=pollDiagRing[(pollDiagSequence-1)%POLL_DIAG_RAM];
  check(first.attempt==1&&first.result==50&&second.attempt==2&&second.result==0&&
        decodes==2&&polled[0]&&telemetry==1,"production polling records timeout then recovery without duplicate telemetry");
- decodes=0;failDecodes=2;telemetry=0;sendOk=false;polling(0);
+ decodes=0;failDecodes=2;telemetry=0;sendOk=false;polling(0,lock);
  second=pollDiagRing[(pollDiagSequence-1)%POLL_DIAG_RAM];
  check(decodes==0&&!polled[0]&&telemetry==0&&!second.txOk&&second.result==50,
        "production polling preserves exhausted retry and TX failure outcomes");
- decodes=0;failDecodes=0;sendOk=true;polling(0);
+ decodes=0;failDecodes=0;sendOk=true;polling(0,lock);
  check(decodes==1&&polled[0],"production polling does not add a retry on success");
  tick=100000;writesFail=true;writeAttempts=0;flightRecorderLoop();
  int initialWrites=writeAttempts;

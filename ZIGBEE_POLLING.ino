@@ -31,7 +31,7 @@ bool pollingRoundSucceeded() {
   return any && all;
 }
 
-void pollingCollect(int which, bool fleet) {
+void pollingCollect(int which, bool fleet, StateLock &lock) {
   if (which < 0 || which >= inverterCount) return;
   if (fleet && (pollRoundAccepted & (1U << which))) return;
   polled[which] = false;
@@ -63,11 +63,12 @@ void pollingCollect(int which, bool fleet) {
       uint16_t backoffMs = 300 + (esp_random() % 301);
       diagnosticsAppend("poll retry inverter=" + String(which) +
                         " after=" + String(backoffMs) + "ms");
+      PollWait wait(lock);
       delay(backoffMs);
     }
     pollDiagnosticsStart(which, attempt + 1, wanted);
     const bool txOk = sendZB(pollCommand);
-    if (txOk) accepted = readPollReplies(wanted, accepted, since);
+    if (txOk) accepted = readPollReplies(wanted, accepted, since, lock);
     if (!(accepted & (1U << which)))
       qt2CaptureObserve(which, nullptr, 0, 0, 0x0106, 0, 0);
     pollDiagnosticsFinish(txOk, (accepted & (1U << which)) ? 0 : 50, accepted);
@@ -78,5 +79,5 @@ void pollingCollect(int which, bool fleet) {
   if (errorCode) consoleOut("polling failed with errorcode " + String(errorCode));
 }
 
-void polling(int which) { pollingCollect(which, false); }
-void pollingForRound(int which) { pollingCollect(which, true); }
+void polling(int which, StateLock &lock) { pollingCollect(which, false, lock); }
+void pollingForRound(int which, StateLock &lock) { pollingCollect(which, true, lock); }
