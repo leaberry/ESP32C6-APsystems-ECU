@@ -90,6 +90,23 @@ int main() {
   stored.board = 0; antennaPreset(stored);
   assert(stored.selectPin == 14 && stored.enablePin == 3 && stored.externalHigh && !stored.enableHigh);
   assert(validAntennaSettings(stored,0,2));
+  // A preset replaces any previous Advanced wiring, including inverted levels.
+  stored.board = 2; stored.enableHigh = true; stored.externalHigh = false;
+  antennaPreset(stored);
+  assert(stored.selectPin == 7 && stored.enablePin == -1 && stored.externalHigh && !stored.enableHigh);
+  assert(validAntennaSettings(stored,0,2));
+  assert(!validAntennaSettings(stored,7,2) && !validAntennaSettings(stored,0,7));
+  for (int mode : {0,1,2}) {
+    stored.mode = mode;
+    writes.clear(); modes.clear(); antennaBegin();
+    if (!mode) assert(writes.empty() && modes.empty());
+    else {
+      assert(modes == std::vector<int>{7});
+      assert(writes == std::vector<int>{7 * 2 + (mode == 2 ? HIGH : LOW)});
+    }
+  }
+  stored.board = 3; assert(!validAntennaSettings(stored,0,2));
+  stored.board = 2;
   stored.mode = 3; assert(!validAntennaSettings(stored,0,2));
   ntpSetServer("192.168.22.3"); timeClient.response = false; getTijd();
   assert(!timeRetrieved && syncs == 0 && ntpNeedsSync());

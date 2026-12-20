@@ -7,6 +7,7 @@ entries below describe the build tested at the time.
 
 | Feature or release | Evidence |
 |---|---|
+| [Issue #44](https://github.com/leaberry/ESP32C6-APsystems-ECU/issues/44) | [Waveshare antenna selection](#waveshare-esp32-c6-zero-b-antenna-2026-12-18) |
 | v1.5.0 | [Graph migration](#graph-migration-2026-12-12) and [first local images](#v150-local-build-2026-12-11) |
 | Local review branch based on v1.4.21 | [Storage, commands, telemetry and documentation](#local-review-branch-2026-12-11) |
 | v1.4.21 | [Retained MQTT data](#retained-mqtt-checkpoint-recovery-and-diagnostics-2026-11-18) and [graph file handling](#missing-graph-files-and-spiffs-directory-fallback-2026-11-16) |
@@ -15,6 +16,26 @@ entries below describe the build tested at the time.
 | Polling and logging | [YC600 and QS1](#issue-24-yc600qs1-checksum-regression-2026-09-22) and [flight recorder](#integrated-recorder-and-clear-logs-action-2026-09-21) |
 | v1.4.14 | [Issue 17](#issue-17-reporter-verification-2026-09-16-v1414) and [issue 11](#issue-11-reporter-verification-2026-09-13-v1414) |
 | Setup and recovery | [Settings restore](#settings-backup-and-restore-2026-09-12), [ECU identity](#guarded-ecu-identity-generation-2026-09-12) and [live hardware](#live-hardware-evidence) |
+
+## Waveshare ESP32-C6-Zero-B antenna (2026-12-18)
+
+[Waveshare's board guide](https://docs.waveshare.com/ESP32-C6-Zero-B?variant=ESP32-C6-Zero-B)
+identifies the ceramic antenna as the default. In the lower left of the
+[schematic](https://files.waveshare.com/wiki/ESP32-C6-Zero-B/ESP32-C6-Zero-B.pdf),
+GPIO7 drives V1 through R14. R12 pulls V1 to ground and R9 is unpopulated.
+The default LOW selects the onboard antenna (J2, RF1). HIGH selects the
+IPEX 4 connector (ANT1, RF2). There is no separate enable GPIO.
+
+Host tests checked that startup drives only GPIO7 for this preset and leaves
+the pins alone in Unmanaged mode. Settings tests restored both selections
+and rejected backups with conflicting wiring. The form test covered all 18
+combinations of mode, board and enable checkbox.
+
+We haven't measured GPIO7 or tested reception on a physical Zero-B. To
+check the radio, keep the board and access point in fixed positions, attach
+a suitable external antenna and compare Wi-Fi RSSI and inverter polling
+after restarting with each selection. The preset alone doesn't establish
+the cause of the intermittent slow pages or HTTP 401 responses in issue #44.
 
 ## Graph migration (2026-12-12)
 
