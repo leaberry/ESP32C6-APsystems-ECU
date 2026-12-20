@@ -2,6 +2,8 @@
 extern PubSubClient haClient;
 extern String haBase,haSession;
 bool haWaitingForBuffer();
+bool haLinkOnline();
+String haLinkDiagnostics();
 bool haPublishJson(const String &topic,JsonDocument &doc,bool retained);
 // RAM counters are recovered and checkpointed through retained MQTT messages.
 // No telemetry, counter, or discovery journal is written to ECU flash.
@@ -17,17 +19,20 @@ static void haEnergyBlock(const char *reason) {
   haEnergyCorrupt=true;haMeterReady=false;
 }
 
-const char *haEnergyStatus() {
+static const char *haEnergyStatusFor(bool connected) {
   if(!haEnabled)return "disabled";
   if(haEnergyCorrupt)return "blocked";
-  if(!haClient.connected())return "disconnected";
+  if(!connected)return "disconnected";
   if(!haEnergyBootstrap)return "recovering";
   if(haEnergyAwaited)return "awaiting_echo";
   return haMeterReady?"ready":"awaiting_checkpoint";
 }
 
+const char *haEnergyStatus() { return haEnergyStatusFor(haClient.connected()); }
+
 String haEnergyDiagnostics() {
-  String report="\nHome Assistant MQTT energy: ";report+=haEnergyStatus();
+  String report="\nHome Assistant MQTT energy: ";report+=haEnergyStatusFor(haLinkOnline());
+  report+=haLinkDiagnostics();
   report+="\nEnergy checkpoint topic: ";report+=haBase+"/energy";
   report+="\nEnergy checkpoint error: ";
   if (haEnergyError[0]) report+=haEnergyError;

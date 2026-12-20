@@ -8,7 +8,7 @@ entries below describe the build tested at the time.
 | Feature or release | Evidence |
 |---|---|
 | [Issue #44](https://github.com/leaberry/ESP32C6-APsystems-ECU/issues/44) | [Waveshare antenna selection](#waveshare-esp32-c6-zero-b-antenna-2026-12-18) |
-| [Issue #43](https://github.com/leaberry/ESP32C6-APsystems-ECU/issues/43) | [MQTT memory recovery](#home-assistant-mqtt-memory-recovery-2026-12-18) |
+| [Issue #43](https://github.com/leaberry/ESP32C6-APsystems-ECU/issues/43) | [MQTT handshake on hardware](#mqtt-handshake-on-hardware-2026-12-20) and [MQTT memory recovery](#home-assistant-mqtt-memory-recovery-2026-12-18) |
 | v1.5.0 | [Graph migration](#graph-migration-2026-12-12) and [first local images](#v150-local-build-2026-12-11) |
 | Local review branch based on v1.4.21 | [Storage, commands, telemetry and documentation](#local-review-branch-2026-12-11) |
 | v1.4.21 | [Retained MQTT data](#retained-mqtt-checkpoint-recovery-and-diagnostics-2026-11-18) and [graph file handling](#missing-graph-files-and-spiffs-directory-fallback-2026-11-16) |
@@ -17,6 +17,36 @@ entries below describe the build tested at the time.
 | Polling and logging | [YC600 and QS1](#issue-24-yc600qs1-checksum-regression-2026-09-22) and [flight recorder](#integrated-recorder-and-clear-logs-action-2026-09-21) |
 | v1.4.14 | [Issue 17](#issue-17-reporter-verification-2026-09-16-v1414) and [issue 11](#issue-11-reporter-verification-2026-09-13-v1414) |
 | Setup and recovery | [Settings restore](#settings-backup-and-restore-2026-09-12), [ECU identity](#guarded-ecu-identity-generation-2026-09-12) and [live hardware](#live-hardware-evidence) |
+
+## MQTT handshake on hardware (2026-12-20)
+
+We tested v1.5.0 and v1.5.1-test43 on the same 8 MB ESP32-C6 with three
+inverters. A TCP relay recorded MQTT packet timing between the ECU and an
+isolated Mosquitto 2.1.4 broker. An independent subscriber checked the data.
+
+On v1.5.0 the broker test passed. Mosquitto also accepted all 20 attempts
+from the Home Assistant client and sent a successful CONNACK each time.
+The ECU disconnected after about two seconds without subscribing.
+
+With v1.5.1-test43 the first login took 232 ms. The client subscribed to four
+topics and published its online status, discovery documents and live readings
+for the fleet and all three inverters. The individual readings matched Modbus
+TCP, and both interfaces reported 1,068 W for the fleet.
+
+- The ECU reconnected after a TCP refusal and completed login with a 2.4 s
+  delay on CONNACK.
+- With CONNACK withheld, diagnostics showed zero bytes and state `-4` after
+  about five seconds. Saving today's energy during that wait took 0.35 s.
+- On the next retry the ECU connected in 113 ms. Retained energy recovery
+  completed and the counters continued to advance.
+
+Both flash sizes built with Arduino-ESP32 3.3.8. All 34 Python and 10
+JavaScript test suites passed. The new OTA lock retry ran in host tests.
+The device used the v1.5.0 upload handler to install the test image.
+
+This test covered the MQTT messages sent to Home Assistant. We didn't run
+Home Assistant itself or isolate which individual firmware change fixed the
+disconnect.
 
 ## Waveshare ESP32-C6-Zero-B antenna (2026-12-18)
 

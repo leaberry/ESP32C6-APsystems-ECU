@@ -147,7 +147,7 @@ void loop() {
           getTijd(); // retrieve time and recalculate the switch times
   }
  #endif
-       { StateLock lock(stateMutex); haLoop(); }
+       haLoop();
        if (Mqtt_Format) {
          StateLock lock(stateMutex);
          MQTT_Client.loop();

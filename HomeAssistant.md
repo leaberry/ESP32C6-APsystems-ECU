@@ -257,6 +257,19 @@ another 256 bytes for the topic and MQTT headers.
   and skips topic permissions. Check the **Home Assistant MQTT** row under
   **Radio and services**, then look for **Home Assistant MQTT energy** and
   **Energy checkpoint error** in **Diagnostic snapshot**.
+- **The broker accepts the login but the ECU keeps retrying.** Compare
+  **HA MQTT attempts** and **HA MQTT successful handshakes** in two snapshots
+  at least 30 seconds apart. The ECU waits up to five seconds for the broker's
+  acknowledgment (CONNACK). A successful MQTT 3.1.1 acknowledgment is four
+  bytes. If **HA MQTT last CONNACK bytes** is zero and the failure is
+  `waiting for CONNACK` with state `-4`, the ECU timed out waiting for the
+  reply. Keep the retained energy and inventory topics intact.
+- **HA MQTT last failure since boot** records the most recent failure even
+  after recovery. Check the current connection under **Radio and services**.
+  A subscription or publication failure identifies the operation the ECU
+  couldn't send. State `0` means the client still considered the session
+  connected at that point. If reporting a problem, share the HA MQTT lines
+  and the broker's timestamps without including passwords or the full snapshot.
 - **No devices:** check broker address, credentials and port on both systems;
   check that HA mode and discovery are enabled and the prefixes match.
 - **Devices appear but energy stays unavailable:** check broker persistence and

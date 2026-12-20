@@ -16,6 +16,7 @@ using String=std::string;
 int Mqtt_Format=0;
 bool haEnabled=false;
 struct Client {bool up=false;bool connected(){return up;}} MQTT_Client,haClient;
+bool haLinkOnline(){return haClient.up;}
 String mqttServicesHtml() {
 '''+helper+r'''
 }

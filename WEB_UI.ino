@@ -176,7 +176,7 @@ String mqttServicesHtml() {
   String html = F("<dt>Domoticz MQTT</dt><dd>");
   html += Mqtt_Format == 0 ? F("Disabled") : (MQTT_Client.connected() ? F("Connected") : F("Disconnected"));
   html += F("</dd><dt>Home Assistant MQTT</dt><dd>");
-  html += !haEnabled ? F("Disabled") : (haClient.connected() ? F("Connected") : F("Disconnected"));
+  html += !haEnabled ? F("Disabled") : (haLinkOnline() ? F("Connected") : F("Disconnected"));
   html += F("</dd>");
   return html;
 }

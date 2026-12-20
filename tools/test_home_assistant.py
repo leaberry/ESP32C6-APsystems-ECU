@@ -6,6 +6,10 @@ include=os.environ.get('ARDUINOJSON_INCLUDE',str(Path.home()/'Arduino/libraries/
 harness=r'''
 #include <ArduinoJson.h>
 #include <cassert>
+#include <atomic>
+#include <mutex>
+std::mutex stateMutex;
+using StateLock=std::unique_lock<std::mutex>;
 #include <string>
 #include <vector>
 #include <map>
@@ -37,7 +41,13 @@ uint32_t tick=1000,randomValue=0;
 uint32_t millis(){return tick;}
 uint32_t esp_random(){return ++randomValue;}
 size_t strlcpy(char *d,const char *s,size_t n){snprintf(d,n,"%s",s);return strlen(s);}
-struct WiFiClient{virtual int read(){return 42;}bool stopped=false;void stop(){stopped=true;}};
+void delay(int ms){tick+=ms;}
+struct WiFiClient{
+ virtual int available(){return 0;}
+ virtual int read(){return 42;}
+ virtual int read(uint8_t *p,size_t){*p=42;return 1;}
+ void setConnectionTimeout(int ms){assert(ms==3000);}
+ bool stopped=false;void stop(){stopped=true;}};
 struct IPAddress{String toString(){return "192.0.2.1";}};
 const int WL_CONNECTED=3;
 struct {int link=WL_CONNECTED;int status(){return link;} int RSSI(){return -50;} IPAddress localIP(){return {};}}WiFi;
@@ -53,11 +63,20 @@ struct PubSubClient {
  bool connected(){return up&&!network.stopped;}
  void disconnect(){up=false;incoming.clear();subscriptions.clear();}
  void setCallback(decltype(callback) f){callback=f;}
- void setKeepAlive(int){} void setSocketTimeout(int){}
+ void setKeepAlive(int){} int timeout=0,code=0;
+ void setSocketTimeout(int seconds){timeout=seconds;}
+ int state(){return code;}
  bool canAllocate=true;int allocations=0,connects=0;
  bool setBufferSize(int size){assert(size==8448);++allocations;return canAllocate;}
  void setServer(const char*,int){}
- bool connect(const char*,const char*,const char*,const char*,int,bool,const char*){++connects;up=true;network.stopped=false;return true;}
+ bool connect(const char*,const char*,const char*,const char*,int,bool,const char*){
+  ++connects;
+  if(timeout==5){
+   assert(stateMutex.try_lock());stateMutex.unlock();
+   if(code!=0){up=false;return false;}
+  }
+  up=true;network.stopped=false;return true;
+ }
  bool subscribe(const char *t){if(failSubscribe)return false;subscriptions.push_back(t);if(retained.count(t))incoming.push_back({t,retained[t],true});return true;}
  bool publish(const char *t,const char *p,bool r=false){
   if(!connected()||failPublish)return false;
@@ -68,7 +87,7 @@ struct PubSubClient {
  bool beginPublish(const char *t,size_t,bool r){current=t;data.clear();retain=r;return connected()&&!failPublish;}
  size_t write(const uint8_t *p,size_t n){if(!connected())return 0;if(writeLimit>=0)n=std::min(n,(size_t)writeLimit);data.append((const char*)p,n);if(writeLimit>=0)writeLimit-=n;return n;}
  bool endPublish(){return publish(current.c_str(),data.c_str(),retain);}
- size_t dropped=0;void loop(){for(size_t i=0;i<dropped;++i)network.read();dropped=0;if(!incoming.empty()){auto m=incoming.front();incoming.pop_front();callback(m.topic.data(),(uint8_t*)m.payload.data(),m.payload.size());}}
+ size_t dropped=0;bool loop(){for(size_t i=0;i<dropped;++i)network.read();dropped=0;if(!incoming.empty()){auto m=incoming.front();incoming.pop_front();callback(m.topic.data(),(uint8_t*)m.payload.data(),m.payload.size());}return connected();}
 };
 bool haEnabled=true,haConfigured=true,timeRetrieved=true;
 char ECU_ID[13]="123456789ABC",haDiscoveryPrefix[49]="homeassistant",fleetName[33]="Solar";
@@ -152,9 +171,28 @@ void testBufferRetry() {
  assert(haClient.connected()&&haClient.allocations==3&&haMeter.aggregate==5250);
  std::cout<<"HA buffer retry, retained baseline and pending energy passed\n";
 }
+void testHandshake(){
+ haBegin();haClient.code=-4;
+ auto start=tick;haLoop();
+ assert(haAttempts==1&&haConnections==0&&!haLinkOnline());
+ assert(haClient.timeout==2&&!haNetwork.handshaking&&haClient.published.empty());
+ assert(haEnergyDiagnostics().find("waiting for CONNACK")!=String::npos);
+ assert(haLastCode==-4);
+ tick=start+29999;haLoop();assert(haAttempts==1);
+ ++tick;haClient.code=5;haLoop();
+ assert(haEnergyDiagnostics().find("broker refused")!=String::npos);
+ tick+=30000;haClient.code=0;haClient.failSubscribe=true;haLoop();
+ assert(!haLinkOnline()&&haEnergyDiagnostics().find("subscribe inventory")!=String::npos);
+ tick+=30000;haClient.failSubscribe=false;haLoop();drain();
+ assert(haLinkOnline()&&haAttempts==4&&haConnections==2&&haClient.timeout==2);
+ haClient.failPublish=true;assert(!haPublishText("status","online",true));
+ assert(!haLinkOnline()&&haEnergyDiagnostics().find("publish text")!=String::npos);
+ std::cout<<"HA handshake, retry, diagnostics and lock release passed\n";
+}
 int main(int argc,char**){
  strcpy(Inv_Prop[0].invSerial,"408000000001");strcpy(Inv_Prop[1].invSerial,"408000000002");
  for(int i=0;i<2;++i){strcpy(Inv_Prop[i].invLocation,"Roof");Inv_Prop[i].conPanels[0]=true;polled[i]=true;desiredThrottle[i]=-1;}
+ if(argc>2){testHandshake();return 0;}
  if(argc>1){testBufferRetry();return 0;}
  haBegin();assert(haBufferReady&&haClient.allocations==1);haClient.up=true;haSession="first";energyReconnect();assert(!haMeterReady);ack();assert(haMeterReady&&haMeter.aggregate==0);
  haEnergyCredit(0,1.25);haEnergyCredit(1,2.5);assert(haMeter.aggregate==0);ack();assert(haMeter.aggregate==3750);
@@ -338,3 +376,4 @@ with tempfile.TemporaryDirectory() as tmp:
  subprocess.run(['g++','-std=c++17','-I'+str(root),'-I'+include,str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
  subprocess.run([str(p/'test'),'retry'],check=True)
+ subprocess.run([str(p/'test'),'handshake','failures'],check=True)

@@ -6,16 +6,42 @@ static constexpr uint16_t HA_PACKET_BYTES = 8192 + 256;
 class HaNetwork : public WiFiClient {
 public:
   size_t received = 0;
+  // PubSubClient 2.8 spins on available() while waiting for CONNACK.
+  // Give the single-core ESP32-C6 a scheduling point during that wait.
+  bool handshaking = false;
+  int available() override {
+    int count = WiFiClient::available();
+    if (handshaking && count == 0) delay(1);
+    return count;
+  }
   using WiFiClient::read;
   int read() override {
-    int value = WiFiClient::read();
-    if (value >= 0) ++received;
+    uint8_t value;
+    if (WiFiClient::read(&value, 1) != 1) return -1;
+    ++received;
     return value;
   }
   bool dropped() const { return received > HA_PACKET_BYTES; }
 };
 static HaNetwork haNetwork;
-static bool haBufferReady = false;
+static std::atomic<bool> haBufferReady{false};
+static std::atomic<bool> haOnline{false};
+// Web callbacks must not call connected() on a socket owned by loop().
+static std::atomic<const char *> haLastFailure{"none"};
+static std::atomic<int> haLastCode{0};
+static std::atomic<uint32_t> haAttempts{0},haConnections{0},haAckBytes{0},haConnectMs{0};
+
+bool haLinkOnline() { return haOnline.load(); }
+
+String haLinkDiagnostics() {
+  String s = "\nHA MQTT attempts: "; s += String(haAttempts.load());
+  s += "\nHA MQTT successful handshakes: "; s += String(haConnections.load());
+  s += "\nHA MQTT last connect ms: "; s += String(haConnectMs.load());
+  s += "\nHA MQTT last CONNACK bytes: "; s += String(haAckBytes.load());
+  s += "\nHA MQTT last failure since boot: "; s += haLastFailure.load();
+  s += "\nHA MQTT client state at failure: "; s += String(haLastCode.load());
+  return s;
+}
 static constexpr uint32_t HA_RETRY_MS = 30000;
 PubSubClient haClient(haNetwork);
 String haBase,haSession;
@@ -38,6 +64,11 @@ String haDeviceKey(int which){return "aps_ecu_"+String(ECU_ID)+(which<0?String()
 String haStateTopic(int which){return haBase+(which<0?"/fleet/state":"/inverter/"+String(Inv_Prop[which].invSerial)+"/state");}
 String haDiscoveryTopic(int which){return String(haDiscoveryPrefix)+"/device/"+haDeviceKey(which)+"/config";}
 
+static void haFailure(const char *stage) {
+  haLastCode = haClient.state();
+  haLastFailure = stage;
+}
+
 struct HaPublishWriter {
   PubSubClient &client;uint8_t buffer[256];size_t used=0;bool good=true;
   void flush(){if(used){good=good&&client.write(buffer,used)==used;used=0;}}
@@ -45,7 +76,9 @@ struct HaPublishWriter {
   size_t write(const uint8_t *p,size_t n){for(size_t i=0;i<n;++i)if(!write(p[i]))return i;return n;}
 };
 
-static bool haAbortPublish() {
+static bool haAbortPublish(const char *stage) {
+  haFailure(stage);
+  haOnline = false;
   // A partial MQTT packet cannot be followed by another packet, including
   // DISCONNECT. Close TCP first; the next session recovers retained counters.
   haNetwork.stop();
@@ -55,16 +88,17 @@ static bool haAbortPublish() {
 
 bool haPublishText(const String &topic,const char *payload,bool retained) {
   if(!haClient.connected())return false;
-  return haClient.publish(topic.c_str(),payload,retained)||haAbortPublish();
+  return haClient.publish(topic.c_str(),payload,retained)||haAbortPublish("publish text");
 }
 
 bool haPublishJson(const String &topic,JsonDocument &doc,bool retained=true) {
-  if(doc.overflowed()||!haClient.connected())return false;
+  if(doc.overflowed()){haFailure("encode JSON");return false;}
+  if(!haClient.connected())return false;
   size_t length=measureJson(doc);
-  if(length>16384)return false;
-  if(!haClient.beginPublish(topic.c_str(),length,retained))return haAbortPublish();
+  if(length>16384){haFailure("JSON too large");return false;}
+  if(!haClient.beginPublish(topic.c_str(),length,retained))return haAbortPublish("publish header");
   HaPublishWriter writer{haClient,{}};size_t sent=serializeJson(doc,writer);writer.flush();
-  if(!writer.good||sent!=length||!haClient.endPublish())return haAbortPublish();
+  if(!writer.good||sent!=length||!haClient.endPublish())return haAbortPublish("publish payload");
   return true;
 }
 
@@ -299,6 +333,7 @@ void haBegin() {
   for(auto &status:haControlStatus)status="idle";
   haBase="aps_ecu/"+String(ECU_ID);
   haRegistry["topics"].to<JsonArray>();haEnergyBegin();
+  haNetwork.setConnectionTimeout(3000);
   haClient.setCallback(haReceive);haClient.setKeepAlive(30);haClient.setSocketTimeout(2);
   if (haEnabled || haConfigured) {
     haBufferReady = haClient.setBufferSize(HA_PACKET_BYTES);
@@ -308,40 +343,66 @@ void haBegin() {
 
 void haLoop() {
   if ((!haEnabled && !haConfigured) || haDisabledDone) return;
+  StateLock lock(stateMutex);
   uint32_t now=millis();
   if(haClient.connected()&&haConnectedBroker!=haBrokerKey()) {
-    haPublishText(haBase+"/status","offline",true);haClient.disconnect();
+    haPublishText(haBase+"/status","offline",true);haClient.disconnect();haOnline=false;
   }
   if(!haClient.connected()) {
+    if (haOnline.exchange(false)) haFailure("transport lost");
     if(WiFi.status()!=WL_CONNECTED||((int32_t)(now-haNextConnect)<0))return;
     haNextConnect = now + HA_RETRY_MS;
     // Keep counting in RAM while memory is scarce. A smaller buffer could
     // silently drop the retained checkpoint and overwrite the broker's total.
     if (!haBufferReady) {
       haBufferReady = haClient.setBufferSize(HA_PACKET_BYTES);
-      if (!haBufferReady) return;
+      if (!haBufferReady) {haFailure("allocate buffer");return;}
     }
     haClient.setServer(Mqtt_Broker,atoi(Mqtt_Port));
     char session[17];snprintf(session,sizeof(session),"%08lX%08lX",(unsigned long)esp_random(),(unsigned long)esp_random());haSession=session;
     String clientId="aps-ha-"+String(ECU_ID),status=haBase+"/status";
-    if(!haClient.connect(clientId.c_str(),Mqtt_Username,Mqtt_Password,status.c_str(),1,true,"offline"))return;
+    // These broker settings are loaded at boot. CONNECT has no message
+    // callbacks, so OTA can save today's total during DNS, TCP and CONNACK.
+    ++haAttempts;
+    haNetwork.received=0;
+    haNetwork.handshaking=true;
+    haClient.setSocketTimeout(5);
+    lock.unlock();
+    bool ok=haClient.connect(clientId.c_str(),Mqtt_Username,Mqtt_Password,status.c_str(),1,true,"offline");
+    haConnectMs=millis()-now;
+    haAckBytes=haNetwork.received;
+    haNetwork.handshaking=false;
+    haClient.setSocketTimeout(2);
+    lock.lock();
+    if (!ok) {
+      int code=haClient.state();
+      haFailure(code==-2 ? "TCP connect" : code>0 ? "broker refused" :
+                haNetwork.received ? "incomplete CONNACK" : "waiting for CONNACK");
+      return;
+    }
+    ++haConnections;
     haConnectedBroker=haBrokerKey();
     haDiscoveryPending=true;haDiscoveryCursor=-1;haStateCursor=-1;
     haInventoryBootstrap=false;haInventoryCorrupt=false;haInventoryAwaited=0;
     haRegistry.clear();haRegistry["topics"].to<JsonArray>();haEnergyReconnect();
-    if(!haClient.subscribe((haBase+"/inventory").c_str())||
-       (haEnabled&&!haClient.subscribe((haBase+"/energy").c_str()))) {haAbortPublish();return;}
+    if(!haClient.subscribe((haBase+"/inventory").c_str())) {haAbortPublish("subscribe inventory");return;}
+    if(haEnabled&&!haClient.subscribe((haBase+"/energy").c_str())) {haAbortPublish("subscribe energy");return;}
     // Non-retained same-topic probes establish a receive barrier after retained
     // recovery. They never replace the broker's stored checkpoints.
     JsonDocument probe;probe["probe"]=haSession;
     if(!haPublishJson(haBase+"/inventory",probe,false)||
        (haEnabled&&!haPublishJson(haBase+"/energy",probe,false)))return;
-    if(haEnabled&&(!haClient.subscribe((String(haDiscoveryPrefix)+"/status").c_str())||
-       !haClient.subscribe((haBase+"/inverter/+/limit/set").c_str()))) {haAbortPublish();return;}
+    if(haEnabled&&!haClient.subscribe((String(haDiscoveryPrefix)+"/status").c_str())) {haAbortPublish("subscribe status");return;}
+    if(haEnabled&&!haClient.subscribe((haBase+"/inverter/+/limit/set").c_str())) {haAbortPublish("subscribe controls");return;}
     if(!haPublishText(status,haEnabled?"online":"offline",true))return;
+    haOnline=true;
   }
   haNetwork.received = 0;
-  haClient.loop();
+  if (!haClient.loop()) {
+    haOnline=false;
+    haFailure("receive");
+    return;
+  }
   if (haNetwork.dropped()) {
     // The reader discarded the topic too. Protect both retained documents.
     haInventoryCorrupt = true;
@@ -363,7 +424,7 @@ void haLoop() {
   if((int32_t)(now-haNextWork)<0)return;
   haNextWork=now+250;
   if(haDiscoveryPending){haDiscoveryPending=!haDiscoverOne();return;}
-  if(!haEnabled){haClient.disconnect();haDisabledDone=true;return;}
+  if(!haEnabled){haClient.disconnect();haOnline=false;haDisabledDone=true;return;}
   if((int32_t)(now-haNextState)<0)return;
   if(haStateCursor>=inverterCount)haStateCursor=-1;
   JsonDocument state;haStateDocument(state,haStateCursor);

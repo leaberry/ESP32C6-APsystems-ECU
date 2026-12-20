@@ -49,6 +49,15 @@ bool otaAvailable=true, saveOk=true; int saves=0;
 const void*esp_ota_get_next_update_partition(void*){return otaAvailable?&otaAvailable:nullptr;}
 constexpr int YC600_MAX_NUMBER_OF_INVERTERS=4;
 #include <mutex>
+#include <thread>
+#include <atomic>
+std::atomic<int> sleeps{0};
+std::atomic<bool> released{false};
+bool transient=false;
+void delay(int ms){
+ assert(ms==5);++sleeps;
+ if(transient)while(!released)std::this_thread::yield();
+}
 using StateLock=std::unique_lock<std::mutex>;
 std::mutex stateMutex;
 uint32_t retiredToday=0,energyTodayWh[4]={1};
@@ -75,6 +84,18 @@ tests=r'''
 void upload(AsyncWebServerRequest&r,bool final=true,size_t index=0){uint8_t data[10]={};otaUploadChunk(&r,"firmware.bin",index,data,10,final);}
 void reset(){Update=Writer{};saves=0;saveOk=true;otaAvailable=true;energyTodayWh[0]=1;remoteDenied=false;}
 int main(){
+ for(bool brief:{false,true}){
+  reset();transient=brief;sleeps=0;released=false;
+  StateLock lock(stateMutex);
+  std::thread t([](){
+   AsyncWebServerRequest r;upload(r);otaUploadComplete(&r);
+   if(transient)assert(r.status==200&&saves==1&&Update.begins==1);
+   else assert(r.status==409&&saves==0&&Update.begins==0&&sleeps==20);
+  });
+  if(brief){while(!sleeps)std::this_thread::yield();lock.unlock();released=true;}
+  t.join();
+ }
+ transient=false;
  {AsyncWebServerRequest r;reset();upload(r);assert(Update.ends==0);otaUploadComplete(&r);assert(Update.ends==1);assert(r.status==200&&saves==1&&Update.begins==1);}
  {AsyncWebServerRequest r;reset();saveOk=false;upload(r);upload(r,true,10);otaUploadComplete(&r);assert(r.status==500&&saves==1&&Update.begins==0&&Update.writes==0);}
  {AsyncWebServerRequest r;reset();r.params["saveToday"]={"0"};saveOk=false;upload(r);otaUploadComplete(&r);assert(r.status==200&&saves==0);}
@@ -109,5 +130,5 @@ int main(){
 '''
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'test.cpp').write_text(harness+ota+mqtt+tests,encoding='utf-8')
- subprocess.run(['g++','-std=c++17','-I'+include,str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ subprocess.run(['g++','-pthread','-std=c++17','-I'+include,str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)

@@ -51,6 +51,12 @@ void otaUploadChunk(AsyncWebServerRequest *request, String filename,
     bool saveToday=!request->hasParam("saveToday") || request->getParam("saveToday")->value()!="0";
     if (saveToday) {
       StateLock lock(stateMutex, std::try_to_lock);
+      // Allow short polling and snapshot updates to finish. Keep this
+      // bounded because the upload handler runs on the AsyncTCP task.
+      for (int retry=0; !lock && retry<20; ++retry) {
+        delay(5);
+        lock.try_lock();
+      }
       if (!lock) {
         state->status=409; strlcpy(state->message,"ECU busy. Retry shortly.",sizeof(state->message)); return;
       }
