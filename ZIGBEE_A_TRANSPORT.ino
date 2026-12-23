@@ -285,7 +285,8 @@ static void deliverAsdu(RawReassembly *session) {
     char serial[13];
     serialBytesToText(complete.data, serial);
     uint32_t peer = ((uint32_t)session->pan << 16) | session->nwkSource;
-    if (!pairReceiveActive()) radioPreference(serial, &peer, true);
+    // Poll replies learn their address only after validation in readPollReplies.
+    if (complete.cluster != 0x0106 && !pairReceiveActive()) radioPreference(serial, &peer, true);
     char line[160];
     snprintf(line, sizeof(line),
              "APS reassembled serial=%s pan=0x%04X src=0x%04X blocks=%u len=%u",
@@ -798,9 +799,26 @@ char *readZB(char out[]) {
   return out;
 }
 
+// A short address is unique only within one PAN. Use the original NWK source
+// even when a different inverter forwarded the frame at the MAC layer.
+static void learnPollPeer(int which, uint16_t pan, uint16_t source) {
+  if (!pan || pan == 0xFFFF || !pairValidAddress(source) || pairReceiveActive() ||
+      !strcmp(Inv_Prop[which].invID, "0000")) return;
+  uint16_t savedPan = 0, savedSource = 0;
+  // A rejoining inverter can get a new short address on its existing PAN.
+  if (apsRadioLoadPeer(Inv_Prop[which].invSerial, &savedPan, &savedSource) &&
+      (savedPan != pan || savedSource == source)) return;
+  for (int i = 0; i < inverterCount; ++i) {
+    if (i != which && apsRadioLoadPeer(Inv_Prop[i].invSerial, &savedPan, &savedSource) &&
+        savedPan == pan && savedSource == source) return;
+  }
+  if (!apsRadioRememberPeer(Inv_Prop[which].invSerial, pan, source))
+    diagnosticsAppend("Could not save radio address for inverter " + String(which + 1));
+}
+
 // Poll broadcasts can produce replies from every inverter on the PAN. Keep
 // all validated telemetry, independently of the strict control-command reader.
-uint16_t readPollReplies(uint16_t wanted, uint16_t accepted, uint32_t since, StateLock &lock) {
+uint16_t readPollReplies(uint16_t wanted, uint16_t missingPeers, uint16_t accepted, uint32_t since, StateLock &lock) {
   if (!apsRxQueue) return accepted;
   const uint32_t started = millis();
   while ((accepted & wanted) != wanted) {
@@ -826,7 +844,7 @@ uint16_t readPollReplies(uint16_t wanted, uint16_t accepted, uint32_t since, Sta
           length >= 6 && !memcmp(serial, decoded, 6)) { which = i; break; }
     }
     pollDiagnosticsReply(which);
-    if (which < 0 || !(wanted & (1U << which))) { pollDiagnosticsCount(PD_UNEXPECTED); continue; }
+    if (which < 0 || !((wanted | missingPeers) & (1U << which))) { pollDiagnosticsCount(PD_UNEXPECTED); continue; }
     qt2CaptureObserve(which, decoded, length, f.source, f.cluster, f.rssi, f.lqi);
     if (accepted & (1U << which)) { pollDiagnosticsCount(PD_DUPLICATE); continue; }
     const PollTelemetryCheck check = pollTelemetryCheck(decoded, length, Inv_Prop[which].invType);
@@ -841,6 +859,7 @@ uint16_t readPollReplies(uint16_t wanted, uint16_t accepted, uint32_t since, Sta
     char message[CC2530_MAX_SERIAL_BUFFER_SIZE] = {};
     formatApsReply(f, message);
     if (decodePollMessage(which, message) != 0) { pollDiagnosticsCount(PD_BAD_LENGTH); continue; }
+    learnPollPeer(which, f.pan, f.source);
     Inv_Data[which].radioRssi = f.rssi;
     Inv_Data[which].radioLqi = f.lqi;
     Inv_Data[which].radioMetricsValid = true;

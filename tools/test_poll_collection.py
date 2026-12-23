@@ -35,6 +35,7 @@ code = r'''
 using StateLock=std::unique_lock<std::recursive_mutex>;
 static std::recursive_mutex stateMutex;
 #include "POLL_WAIT.h"
+#include "PAIRING_PROTOCOL.h"
 #include "POLL_TELEMETRY.h"
 #include "QT2_PROTOCOL.h"
 using std::min;
@@ -84,8 +85,24 @@ struct {
 } MQTT_Client;
 
 uint16_t pans[9]={0xA3D8,0xA3D8,0xA3D8,0xA3D8,0xCAFE},rawCurrentPan=0xA3D8;
-bool apsRadioLoadPeer(const char* s,uint16_t* p,uint16_t*){
- for(int i=0;i<inverterCount;++i)if(!strcmp(s,Inv_Prop[i].invSerial)){*p=pans[i];return true;}return false;
+uint16_t peerSources[9]={1,2,3,4,5};
+int peerWrites=0;
+bool storageOk=true;
+bool pairReceiveActive(){return false;}
+bool apsRadioLoadPeer(const char* s,uint16_t* p,uint16_t* source){
+ for(int i=0;i<inverterCount;++i)if(!strcmp(s,Inv_Prop[i].invSerial)){
+  if(!peerSources[i])return false;
+  *p=pans[i];if(source)*source=peerSources[i];return true;
+ }
+ return false;
+}
+bool apsRadioRememberPeer(const char* s,uint16_t pan,uint16_t source){
+ ++peerWrites;if(!storageOk)return false;
+ for(int i=0;i<inverterCount;++i)if(!strcmp(s,Inv_Prop[i].invSerial)){
+  assert(!peerSources[i] || (pans[i]==pan && peerSources[i]!=source));
+  pans[i]=pan;peerSources[i]=source;return true;
+ }
+ return false;
 }
 bool apsSerialToBcd(const char* s,uint8_t* b){for(int i=0;i<6;++i)b[i]=((s[2*i]-'0')<<4)|(s[2*i+1]-'0');return true;}
 bool apsDecryptIncoming(uint16_t,const uint8_t* a,size_t n,uint8_t* out,size_t,size_t* len,int*){
@@ -127,6 +144,7 @@ code += 'void mqttPoll(' + (root/'LEGACY_MQTT.ino').read_text().split('void mqtt
 code += function('AAA_DECODE.ino', 'float extractValue(')
 code += function('AAA_DECODE.ino', 'int decodePollMessage(').replace('{', '{ ++decodedCount[which];', 1)
 code += function('ZIGBEE_A_TRANSPORT.ino', 'static void formatApsReply(')
+code += function('ZIGBEE_A_TRANSPORT.ino', 'static void learnPollPeer(')
 code += function('ZIGBEE_A_TRANSPORT.ino', 'uint16_t readPollReplies(')
 code += r'''
 int sends=0;
@@ -279,6 +297,44 @@ int main(){
  pollingForRound(0,lock);assert(polled[0]&&published[0]==1&&decodedCount[0]==1);
  assert(std::abs(Inv_Data[0].acv-230.7)<0.01&&std::abs(Inv_Data[0].freq-49.98)<0.01);
  assert(capturedFrames==1&&capturedTimeouts==0);
+ // A configured QS1 can first be heard during another inverter's turn.
+ Inv_Prop[0].invType=2;peerSources[3]=0;
+ auto qs1=[](){auto f=reply(3);f.source=0x8AFE;return f;};
+ reset();onSend=[&](int){queue.push_back(qs1());queue.push_back(reply(1));};
+ polling(1,lock);assert(!peerWrites&&!published[3]); // Manual isolation.
+ reset();pollingRoundBegin();onSend=[&](int){
+  auto f=qs1();f.data[9]=0xDE;queue.push_back(f);
+  f=qs1();f.pan=0xCAFE;queue.push_back(f);
+  f=qs1();f.receivedAt=999;queue.push_back(f);
+  f=qs1();f.data[5]=0x99;queue.push_back(f);queue.push_back(reply(1));
+ };
+ pollingForRound(1,lock);assert(!peerWrites&&!published[3]);
+ for(uint16_t address:{0,0x1111,0xFFF8,0xFFFF,2}){
+  reset();onSend=[&](int){auto f=qs1();f.source=address;queue.push_back(f);};
+  polling(3,lock);assert(!peerWrites&&!peerSources[3]);
+ }
+ strcpy(Inv_Prop[3].invID,"0000");reset();
+ onSend=[&](int){queue.push_back(qs1());queue.push_back(reply(1));};
+ pollingForRound(1,lock);assert(!peerWrites&&!published[3]);
+ strcpy(Inv_Prop[3].invID,"0400");
+ reset();storageOk=false;onSend=[&](int){queue.push_back(qs1());};
+ polling(3,lock);assert(peerWrites==1&&!peerSources[3]&&published[3]==1);
+ reset();storageOk=true;onSend=[&](int){
+  queue.push_back(qs1());queue.push_back(qs1());
+  for(int j:{0,1,2})queue.push_back(reply(j));
+ };
+ pollingForRound(1,lock);pollingForRound(3,lock);
+ assert(peerWrites==2&&peerSources[3]==0x8AFE&&pans[3]==0xA3D8);
+ assert(sends==1&&published[3]==1&&!strcmp(Inv_Prop[3].invID,"0400"));
+ reset();onSend=[&](int){queue.push_back(qs1());};polling(3,lock);
+ assert(peerWrites==2&&published[3]==1); // Repeated telemetry does not rewrite NVS.
+ reset();onSend=[&](int){auto f=qs1();f.source=2;queue.push_back(f);};polling(3,lock);
+ assert(peerWrites==2&&peerSources[3]==0x8AFE); // Another peer already uses this address.
+ reset();onSend=[&](int){auto f=qs1();f.source=5;queue.push_back(f);};polling(3,lock);
+ assert(peerWrites==3&&peerSources[3]==5&&pans[3]==0xA3D8); // Address 5 is free on this PAN.
+ learnPollPeer(3,0xCAFE,6);
+ assert(peerWrites==3&&peerSources[3]==5&&pans[3]==0xA3D8);
+ std::cout<<"PASS validated QS1 peer recovery, address conflicts, storage failure and fleet collection\n";
  std::cout<<"PASS QT2 fleet polling, rejected-frame capture and timeout capture\n";
  std::cout<<"PASS telemetry collection: captured YC600/QS1 decoding, DS3 checksum rejection, all responders, duplicates, validation, stale frames, late recovery, retries, PAN isolation, manual polls and TX failures\n";
 }

@@ -40,13 +40,18 @@ void pollingCollect(int which, bool fleet, StateLock &lock) {
     return;
   }
   uint16_t wanted = 1U << which;
-  uint16_t pan = 0;
-  if (fleet && apsRadioLoadPeer(Inv_Prop[which].invSerial, &pan, nullptr)) {
+  // A paired inverter without a saved radio address can answer another
+  // inverter's broadcast. Accept it opportunistically without waiting for it.
+  uint16_t missingPeers = 0;
+  if (fleet) {
+    uint16_t pan = 0;
+    const bool known = apsRadioLoadPeer(Inv_Prop[which].invSerial, &pan, nullptr);
     for (int i = 0; i < inverterCount; ++i) {
+      if (i == which || !strcmp(Inv_Prop[i].invID, "0000")) continue;
       uint16_t peerPan = 0;
-      if (strcmp(Inv_Prop[i].invID, "0000") &&
-          apsRadioLoadPeer(Inv_Prop[i].invSerial, &peerPan, nullptr) && peerPan == pan)
-        wanted |= 1U << i;
+      if (!apsRadioLoadPeer(Inv_Prop[i].invSerial, &peerPan, nullptr))
+        missingPeers |= 1U << i;
+      else if (known && peerPan == pan) wanted |= 1U << i;
     }
   }
   uint16_t accepted = fleet ? pollRoundAccepted : 0;
@@ -68,7 +73,7 @@ void pollingCollect(int which, bool fleet, StateLock &lock) {
     }
     pollDiagnosticsStart(which, attempt + 1, wanted);
     const bool txOk = sendZB(pollCommand);
-    if (txOk) accepted = readPollReplies(wanted, accepted, since, lock);
+    if (txOk) accepted = readPollReplies(wanted, missingPeers, accepted, since, lock);
     if (!(accepted & (1U << which)))
       qt2CaptureObserve(which, nullptr, 0, 0, 0x0106, 0, 0);
     pollDiagnosticsFinish(txOk, (accepted & (1U << which)) ? 0 : 50, accepted);

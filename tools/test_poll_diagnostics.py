@@ -83,7 +83,7 @@ bool flightRecorderEnabled=false,timeRetrieved=true;
 uint32_t esp_random(){return 12345;}
 void yield(){}
 struct Inv {char invSerial[13];char invID[5];} Inv_Prop[9]={{"409000043225","15A3"}};
-bool apsRadioLoadPeer(const char*,uint16_t *pan,uint16_t *source){*pan=0xA3D8;*source=0xA315;return true;}
+bool apsRadioLoadPeer(const char*,uint16_t *pan,uint16_t *source){*pan=0xA3D8;if(source)*source=0xA315;return true;}
 '''
 code += (root / 'POLL_DIAGNOSTICS.ino').read_text(encoding='utf-8')
 code += r'''
@@ -96,7 +96,7 @@ void consoleOut(String){} void diagnosticsAppend(String){} void empty_serial2(){
 bool sendZB(char*){return sendOk;}
 void pollPublishTelemetry(int);
 void qt2CaptureObserve(int,const uint8_t*,size_t,uint16_t,uint16_t,int8_t,uint8_t){}
-uint16_t readPollReplies(uint16_t,uint16_t accepted,uint32_t,StateLock &){
+uint16_t readPollReplies(uint16_t,uint16_t,uint16_t accepted,uint32_t,StateLock &){
  if(decodes++<failDecodes)return accepted;
  pollDiagnosticsReply(0);pollDiagnosticsAccepted(0);pollPublishTelemetry(0);return accepted|1;
 }

@@ -20,6 +20,18 @@ entries below describe the build tested at the time.
 | v1.4.14 | [Issue 17](#issue-17-reporter-verification-2026-09-16-v1414) and [issue 11](#issue-11-reporter-verification-2026-09-13-v1414) |
 | Setup and recovery | [Settings restore](#settings-backup-and-restore-2026-09-12), [ECU identity](#guarded-ecu-identity-generation-2026-09-12) and [live hardware](#live-hardware-evidence) |
 
+## Radio address recovery after v1.5.1
+
+Single-frame and reassembled poll replies now save the inverter's network
+address after the ECU validates the telemetry and matches the serial number.
+A paired inverter can answer another inverter's broadcast even if its radio
+address is missing. Manual polls still accept only the selected inverter.
+
+Host tests cover a captured QS1 payload, a relay with a different MAC address,
+same-network address changes, conflicts, duplicate replies and failed writes.
+The tests use a simulated peer store. Live reception and persistence across a
+restart still need a daylight hardware test.
+
 ## Legacy MQTT login after v1.5.1
 
 The Domoticz client and the temporary broker test now use the same one-millisecond

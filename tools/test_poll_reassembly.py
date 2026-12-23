@@ -67,9 +67,12 @@ int main(){
  // A duplicate first fragment must not freshen an old partial response.
  processApsFrame(frame(0,1,2,500));
  for(int i=8;i>=0;--i)processApsFrame(frame(i,2,1,1000+i));
- assert(received.size()==9);
+ assert(received.size()==9&&peerWrites==0); // Reassembly alone cannot establish a peer.
  for(const auto& f:received){assert(f.pan==0xA3D8&&f.receivedAt==99U+f.source&&f.len==24);}
- processApsFrame(frame(0,0,0,2000));
+ auto relayed=frame(0,0,0,2000);
+ relayed.bytes[8]=0x34;relayed.bytes[9]=0x12; // MAC relay differs from the NWK sender.
+ processApsFrame(relayed);
+ assert(received.back().source==1&&peerWrites==0);
  assert(received.back().receivedAt==2000&&received.back().pan==0xA3D8&&received.back().len==12);
  probeMode=true;const auto normalCount=received.size();const int writesBefore=peerWrites,acksBefore=acks;
  processApsFrame(frame(0,1,2,3000));processApsFrame(frame(0,2,1,3001));
