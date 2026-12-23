@@ -7,6 +7,7 @@ entries below describe the build tested at the time.
 
 | Feature or release | Evidence |
 |---|---|
+| v1.5.2 | [DS3 polling and MQTT login](#ds3-polling-and-mqtt-login-2026-12-23) |
 | v1.5.1 | [Combined release build](#combined-release-build-2026-12-20) |
 | v1.5.1-maint1 | [OTA and settings during polling](#ota-and-settings-during-polling-2026-12-20) |
 | [Issue #44](https://github.com/leaberry/ESP32C6-APsystems-ECU/issues/44) | [Waveshare antenna selection](#waveshare-esp32-c6-zero-b-antenna-2026-12-18) |
@@ -20,7 +21,19 @@ entries below describe the build tested at the time.
 | v1.4.14 | [Issue 17](#issue-17-reporter-verification-2026-09-16-v1414) and [issue 11](#issue-11-reporter-verification-2026-09-13-v1414) |
 | Setup and recovery | [Settings restore](#settings-backup-and-restore-2026-09-12), [ECU identity](#guarded-ecu-identity-generation-2026-09-12) and [live hardware](#live-hardware-evidence) |
 
-## Radio address recovery after v1.5.1
+## DS3 polling and MQTT login (2026-12-23)
+
+We installed the 8 MB OTA build from `06b70f1` on a running ECU with three
+DS3 inverters. The test build still displayed v1.5.1. The only firmware
+change for the release was the version string.
+
+The first readings after restart matched all three daily and lifetime
+checkpoints. The settings, 134 completed days and 30 saved graph files
+matched the backup. The first poll showed zero watts. The next three polls
+returned power from all three inverters. Modbus TCP reported 472 W for a
+dashboard total of 471.8 W and matched each lifetime counter exactly.
+
+### Radio address recovery
 
 Single-frame and reassembled poll replies now save the inverter's network
 address after the ECU validates the telemetry and matches the serial number.
@@ -29,16 +42,22 @@ address is missing. Manual polls still accept only the selected inverter.
 
 Host tests cover a captured QS1 payload, a relay with a different MAC address,
 same-network address changes, conflicts, duplicate replies and failed writes.
-The tests use a simulated peer store. Live reception and persistence across a
-restart still need a daylight hardware test.
+The tests use a simulated peer store. The DS3s kept their existing addresses
+across the restart. We haven't tested recovery of a missing address or a
+relayed QS1 reply on live hardware.
 
-## Legacy MQTT login after v1.5.1
+### Legacy MQTT login
 
 The Domoticz client and the temporary broker test now use the same one-millisecond
 wait as Home Assistant when no login reply is ready. Host checks exercise the
 production login paths with a simulated socket, including refusal, timeout,
 reconnect and subscription failure. The existing broker timeouts, topics and
-payloads are unchanged. Live Domoticz login and delivery still need a board test.
+payloads are unchanged.
+
+The ECU's connection test accepted a login reply after 300 ms, reported an
+authorization refusal and then accepted a reply after one second. We used
+a temporary listener with test credentials. Both MQTT clients stayed disabled
+on this installation, so we haven't verified delivery to a live Domoticz server.
 
 ## Combined release build (2026-12-20)
 
