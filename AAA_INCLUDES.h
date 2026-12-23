@@ -93,6 +93,7 @@ AsyncEventSource events("/events");
 AsyncWebSocket ws("/ws");
 
 #include <PubSubClient.h>
+#include "MQTT_NETWORK.h"
 #include "LEGACY_PUBLISH.h"
 
 #include <NTPClient.h>
@@ -276,7 +277,7 @@ logEvent Log_Events[Log_MaxEvents];
 bool Log_MaxReached = false;
 byte logNr = 0;
 
-WiFiClient espClient ;
+MqttNetwork espClient;
 PubSubClient MQTT_Client ( espClient ) ;
 int Mqtt_stateIDX = 123;
 

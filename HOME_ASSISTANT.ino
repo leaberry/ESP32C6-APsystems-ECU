@@ -3,17 +3,9 @@
 // when it exceeds the buffer. Count bytes below its callback boundary so
 // a dropped checkpoint cannot look like a broker with no retained state.
 static constexpr uint16_t HA_PACKET_BYTES = 8192 + 256;
-class HaNetwork : public WiFiClient {
+class HaNetwork : public MqttNetwork {
 public:
   size_t received = 0;
-  // PubSubClient 2.8 spins on available() while waiting for CONNACK.
-  // Give the single-core ESP32-C6 a scheduling point during that wait.
-  bool handshaking = false;
-  int available() override {
-    int count = WiFiClient::available();
-    if (handshaking && count == 0) delay(1);
-    return count;
-  }
   using WiFiClient::read;
   int read() override {
     uint8_t value;

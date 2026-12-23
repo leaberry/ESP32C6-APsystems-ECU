@@ -20,6 +20,14 @@ entries below describe the build tested at the time.
 | v1.4.14 | [Issue 17](#issue-17-reporter-verification-2026-09-16-v1414) and [issue 11](#issue-11-reporter-verification-2026-09-13-v1414) |
 | Setup and recovery | [Settings restore](#settings-backup-and-restore-2026-09-12), [ECU identity](#guarded-ecu-identity-generation-2026-09-12) and [live hardware](#live-hardware-evidence) |
 
+## Legacy MQTT login after v1.5.1
+
+The Domoticz client and the temporary broker test now use the same one-millisecond
+wait as Home Assistant when no login reply is ready. Host checks exercise the
+production login paths with a simulated socket, including refusal, timeout,
+reconnect and subscription failure. The existing broker timeouts, topics and
+payloads are unchanged. Live Domoticz login and delivery still need a board test.
+
 ## Combined release build (2026-12-20)
 
 We installed the locally compiled 8 MB v1.5.1 application over v1.5.1-maint1

@@ -30,14 +30,16 @@ void mqttConnectionWorker(void *argument) {
   auto job=static_cast<MqttConnectionJob *>(argument);
   int result;
   {
-    WiFiClient transport;
+    MqttNetwork transport;
     transport.setConnectionTimeout(3000);
     PubSubClient probe(transport);
     probe.setServer(job->broker,job->port);
     probe.setSocketTimeout(3);
     char clientId[64];
     snprintf(clientId,sizeof(clientId),"aps-test-%s-%08lx",ECU_ID,(unsigned long)esp_random());
+    transport.handshaking=true;
     bool connected=job->user[0] ? probe.connect(clientId,job->user,job->password) : probe.connect(clientId);
+    transport.handshaking=false;
     result=connected ? 0 : probe.state();
     probe.disconnect();
     transport.stop();

@@ -48,6 +48,7 @@ struct WiFiClient{
  virtual int read(uint8_t *p,size_t){*p=42;return 1;}
  void setConnectionTimeout(int ms){assert(ms==3000);}
  bool stopped=false;void stop(){stopped=true;}};
+#include "MQTT_NETWORK.h"
 struct IPAddress{String toString(){return "192.0.2.1";}};
 const int WL_CONNECTED=3;
 struct {int link=WL_CONNECTED;int status(){return link;} int RSSI(){return -50;} IPAddress localIP(){return {};}}WiFi;

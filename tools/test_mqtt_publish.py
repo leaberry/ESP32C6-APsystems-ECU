@@ -59,6 +59,7 @@ struct WiFiClient {
   wire.insert(wire.end(),p,p+n);if(limit>=0)limit-=n;return n;
  }
 };
+#include "MQTT_NETWORK.h"
 ''' + production[production.index("static constexpr uint16_t HA_PACKET_BYTES"):production.index("static std::atomic<bool> haBufferReady")] + r'''
 struct PubSubClient {
  WiFiClient *_client=&haNetwork;
@@ -145,5 +146,5 @@ int main(){
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)
     (path / 'test.cpp').write_text(harness)
-    subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-I'+str(include), str(path / 'test.cpp'), '-o', str(path / 'test')], check=True)
+    subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-I'+str(root), '-I'+str(include), str(path / 'test.cpp'), '-o', str(path / 'test')], check=True)
     subprocess.run([str(path / 'test')], check=True)
